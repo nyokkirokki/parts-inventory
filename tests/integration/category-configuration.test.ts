@@ -38,7 +38,8 @@ it("rolls back a new specification if a later header statement fails",async()=>{
     attributes:[{key:"new-spec",label:"new-spec",dataType:"text"}],
     headers:[{attributeIndex:0,label:"reject-test"}],
   })});
-  expect(result.response.ok).toBe(false);
+  expect(result.response.status).toBe(500);
+  expect(result.body.error.code).toBe("DB_ERROR");
   expect((await c.request(path+"/attributes")).body.data).toEqual([]);
   expect((await c.request(path+"/headers")).body.data).toEqual([]);
 });

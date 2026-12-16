@@ -7,6 +7,10 @@ import { apiClient } from "../lib/api-client";
 
 export function PartEditPage() {
   const id = Number(useParams().id);
+  return <PartEditContent key={id} id={id} />;
+}
+
+function PartEditContent({id}: {id:number}) {
   const navigate = useNavigate();
   const [part, setPart] = useState<PartDetail | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -15,14 +19,17 @@ export function PartEditPage() {
   const [error, setError] = useState("");
 
   useEffect(() => {
+    let active = true;
     Promise.all([apiClient.getPart(id), apiClient.listCategories(), apiClient.listTags(), apiClient.listStatuses()])
       .then(([partData, categoryData, tagData, statusData]) => {
+        if (!active) return;
         setPart(partData);
         setCategories(categoryData);
         setTags(tagData);
         setStatuses(statusData);
       })
-      .catch((err) => setError(err instanceof Error ? err.message : "データの読み込みに失敗しました。"));
+      .catch((err) => { if (active) setError(err instanceof Error ? err.message : "データの読み込みに失敗しました。"); });
+    return () => { active = false; };
   }, [id]);
 
   async function submit(input: PartWriteInput) {

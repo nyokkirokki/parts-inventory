@@ -124,6 +124,14 @@ categoriesRoutes.put("/:id/configuration", async (c) => {
   const id = Number(c.req.param("id"));
   const input = categoryConfigurationSchema.parse(await parseJsonBody(c));
   const repository = new CategoriesRepository(getDb(c.env));
-  await repository.updateConfiguration(id, input);
-  return c.json({ data: { ok: true } });
+  try {
+    await repository.updateConfiguration(id, input);
+    return c.json({ data: { ok: true } });
+  } catch (error) {
+    if (error instanceof AppError) {
+      return c.json({ error: { code: error.code, message: error.message } }, error.status as 400);
+    }
+    console.error("Failed to save category configuration:", error);
+    return c.json({ error: { code: "DB_ERROR", message: "カテゴリ設定の保存に失敗しました。変更は保存されませんでした。" } }, 500);
+  }
 });

@@ -23,3 +23,17 @@ it("sorts specification values before pagination across parent and child rows, a
   expect(await get("desc",2)).toEqual(["B","D"]);
   expect(await get("asc",1,"attr_child-package",child)).toEqual(["B","D"]);
 });
+
+it("finds legacy-only attributes with exact and numeric filters",async()=>{
+  const c=createTestClient();
+  const cat=(await c.request("/api/categories",{method:"POST",body:JSON.stringify({name:"Legacy search"})})).body.data.id;
+  const part=await c.request("/api/parts",{method:"POST",body:JSON.stringify({categoryId:cat,modelNumber:"L",name:"L",stockQuantity:1,attributes:[{key:"old",value:"2.5"},{key:"style",value:"THD"}]})});
+  expect(part.response.status).toBe(201);
+  for(const attrs of [{old:{op:"gte",val:2}},{style:{op:"eq",val:"THD"}},{style:{op:"contains",val:"TH"}}]){
+    const params=new URLSearchParams({categoryId:String(cat),attrs:JSON.stringify(attrs)});
+    const result=await c.request("/api/parts?"+params);
+    expect(result.response.status).toBe(200);expect(result.body.data.map((p:{id:number})=>p.id)).toEqual([part.body.data.id]);
+  }
+  const result=await c.request("/api/parts?"+new URLSearchParams({categoryId:String(cat),attrs:JSON.stringify({old:{op:"lt",val:2}})}));
+  expect(result.body.data).toEqual([]);
+});

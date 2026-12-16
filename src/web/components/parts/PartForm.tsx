@@ -42,6 +42,7 @@ export function PartForm({ categories, tags, statuses, initialPart, onSubmit }: 
   const [newTags, setNewTags] = useState("");
   const [alternatives, setAlternatives] = useState<string[]>(initialPart?.alternatives?.map((a) => a.text) ?? []);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [draftError, setDraftError] = useState("");
 
   // Category attribute definitions
   const [attrDefs, setAttrDefs] = useState<AttributeDefinition[]>([]);
@@ -75,13 +76,18 @@ export function PartForm({ categories, tags, statuses, initialPart, onSubmit }: 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     if (!definitionsReady || isSubmitting) return;
+    setDraftError("");
+    const draft = attributes.filter(a => a.key.trim() && a.value.trim());
+    if (new Set(draft.map(a => a.key.trim())).size !== draft.length) {
+      setDraftError("仕様項目のキーが重複しています。重複を解消してから保存してください。");
+      return;
+    }
     setIsSubmitting(true);
     try {
-      const draft = new Map<string, PartAttribute>();
-      for (const a of attributes) if (a.key && a.value) draft.set(a.key, a);
-      const submittedAttributes = [...draft.values()].map(a => {
-        const def = attrDefs.find(d => d.key === a.key);
-        return def ? {...a,label:def.label,unit:a.unit ?? def.unit ?? ""} : a;
+      const submittedAttributes = draft.map(a => {
+        const key = a.key.trim(), def = attrDefs.find(d => d.key === key);
+        return {key,label:def?.label ?? a.label,value:a.value,unit:a.unit ?? def?.unit ?? "",
+          normalizedValue:a.normalizedValue};
       });
 
       await onSubmit({
@@ -111,13 +117,13 @@ export function PartForm({ categories, tags, statuses, initialPart, onSubmit }: 
   }
 
   function updateAttribute(index: number, patch: Partial<PartAttribute>) {
-    setAttributes((current) => current.map((attribute, i) => (i === index ? { ...attribute, ...patch } : attribute)));
+    setAttributes((current) => current.map((attribute, i) => (i === index ? { ...attribute, ...patch, normalizedValue: undefined } : attribute)));
   }
 
   function updateDefinedValue(def: AttributeDefinition, patch: Partial<PartAttribute>) {
     setAttributes(current => {
       const i = current.findIndex(a => a.key === def.key);
-      if (i >= 0) return current.map((a,j) => j === i ? {...a,...patch} : a);
+      if (i >= 0) return current.map((a,j) => j === i ? {...a,...patch,normalizedValue:undefined} : a);
       return [...current,{key:def.key,label:def.label,value:"",unit:def.unit ?? "",...patch}];
     });
   }
@@ -197,6 +203,7 @@ export function PartForm({ categories, tags, statuses, initialPart, onSubmit }: 
         <h2 className="font-semibold text-slate-950">仕様・電気的特性</h2>
 
         {!definitionsReady && <p role="status" className="text-sm text-slate-500">仕様項目を取得中、または再取得待ちです。</p>}
+        {draftError && <p role="alert" className="text-sm text-app-danger">{draftError}</p>}
         {attributeError && <div role="alert" className="text-sm text-app-danger">{attributeError} <button type="button" className="underline" onClick={() => setRetryDefinitions(n=>n+1)}>再取得</button></div>}
         {definitionsReady && attrDefs.length > 0 && (
           <div className="grid gap-2">
