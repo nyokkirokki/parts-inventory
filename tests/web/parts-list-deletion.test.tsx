@@ -179,10 +179,10 @@ it("clears selected inventory when switching categories",async()=>{
   vi.mocked(apiClient.listCategories).mockResolvedValue([{...base,id:1,name:"IC",slug:"ic"},{...base,id:2,name:"抵抗",slug:"r"}]);
   vi.mocked(apiClient.listParts).mockImplementation(async params=>({items:[part(Number(params.get("categoryId"))||1)],total:1,page:1,pageSize:50}));
   mount("/parts?categoryId=1");
-  await screen.findByRole("link",{name:"Part-1"});
+  await waitFor(()=>expect(within(screen.getByRole("table")).getByRole("link",{name:"Part-1"})).toBeTruthy());
   const boxes=within(screen.getByRole("table")).getAllByRole("checkbox");
   fireEvent.click(boxes[boxes.length-1]);
   fireEvent.click(screen.getByRole("button",{name:"抵抗"}));
-  await screen.findByRole("link",{name:"Part-2"});
+  await waitFor(()=>expect(within(screen.getByRole("table")).getByRole("link",{name:"Part-2"})).toBeTruthy());
   expect(within(screen.getByRole("table")).getAllByRole("checkbox").every(box=>!(box as HTMLInputElement).checked)).toBe(true);
 });
