@@ -299,3 +299,40 @@ test("genre cards drill down to child categories and preserve browser navigation
   await page.getByRole("link",{name:new RegExp(standalone.name)}).click();
   await expect(page).toHaveURL(new RegExp("/parts\\?categoryId=" + standalone.id));
 });
+
+
+test("warehouse assets load only after entering the independent lab", async ({ page }, testInfo) => {
+  const labRequests: string[] = [];
+  page.on("request", request => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith("/labs/warehouse-3d/")) labRequests.push(path);
+  });
+  const flagResponse = page.waitForResponse(response => new URL(response.url()).pathname === "/api/experiments/warehouse-3d" && response.status() === 200);
+  await page.goto("/parts");
+  await expect(page.getByRole("heading", { name: "部品一覧" })).toBeVisible();
+  const flag = await (await flagResponse).json();
+  if (testInfo.project.name.startsWith("mobile")) {
+    await page.getByRole("button", { name: "メニューを開く" }).click();
+  }
+  const menu = testInfo.project.name.startsWith("mobile") ? page.getByRole("dialog") : page.locator("header");
+  const link = menu.getByRole("link", { name: "3D倉庫（β）" });
+  if (flag.enabled !== true) {
+    await expect(link).toHaveCount(0);
+    expect(labRequests).toEqual([]);
+    return;
+  }
+  await expect(link).toBeVisible();
+  expect(labRequests).toEqual([]);
+  const engine = page.waitForResponse(response => new URL(response.url()).pathname === "/labs/warehouse-3d/game.js" && response.ok());
+  await link.click();
+  await expect(page.getByRole("heading", { name: "3D倉庫検索" })).toBeVisible();
+  await engine;
+  expect(labRequests).toContain("/labs/warehouse-3d/lab.js");
+  expect(labRequests).toContain("/labs/warehouse-3d/lab.css");
+  await expect(page.locator("#quality")).toHaveValue("medium");
+  await expect(page.locator("#resolution")).toHaveValue(".75");
+  await expect(page.locator("#cap")).toHaveValue("30");
+  await expect(page.getByText("読み込みボタンを押すまでAPIへ通信しません。")).toBeVisible();
+  await page.getByRole("link", { name: "通常の在庫一覧へ戻る" }).click();
+  await expect(page.getByRole("heading", { name: "部品一覧" })).toBeVisible();
+});

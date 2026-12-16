@@ -90,7 +90,7 @@ export function createGame(canvas,{onPick,onStatus}){
   const staticBuffer=gl.createBuffer(),actorBuffer=gl.createBuffer();
   const loc=Object.fromEntries(["uEye","uRight","uUp","uForward","uAspect","uFov","uQuality"].map(n=>[n,gl.getUniformLocation(program,n)]));
   const attrib=["aPos","aNormal","aColor","aMaterial"].map(n=>gl.getAttribLocation(program,n));
-  let world=warehouse([],()=>false,null,false),count=0,quality="high",resolution=1,cap=60,mode="fps",fov=70,sensitivity=1;
+  let world=warehouse([],()=>false,null,false,"medium"),count=0,quality="medium",resolution=.75,cap=30,mode="fps",fov=70,sensitivity=1;
   let position=[0,0,8],yaw=Math.PI,pitch=0,frame=0,last=0,lastDraw=0,dirty=true,disposed=false,drawCount=0,reportAt=0,measured=0;
   let keys=new Set(),pointers=new Map(),stick=[0,0],lookId=null,moveId=null;
   function upload(){const data=vertices(world.boxes);gl.bindBuffer(gl.ARRAY_BUFFER,staticBuffer);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);count=data.length/10;dirty=true;}
@@ -181,6 +181,6 @@ export function createGame(canvas,{onPick,onStatus}){
     settings(s){mode=s.mode;quality=s.quality;resolution=s.resolution;cap=s.cap;fov=clamp(s.fov,55,100);sensitivity=clamp(s.sensitivity,.4,2);dirty=true;},
     guide(key){const b=world.boxes.find(v=>v.key===key&&v.material===3);if(!b||disposed)return;position=[b.pos[0]+b.size[0]/2,0,b.pos[2]+b.size[2]+1.8];yaw=Math.PI;pitch=Math.atan2(b.pos[1]+b.size[1]/2-1.65,2.45);dirty=true;},
     reset(){position=[0,0,8];yaw=Math.PI;pitch=0;dirty=true;},
-    dispose(){disposed=true;cancelAnimationFrame(frame);clear();window.removeEventListener("keyup",keyup);window.removeEventListener("blur",clear);window.removeEventListener("resize",resize);document.removeEventListener("visibilitychange",clear);gl.deleteBuffer(staticBuffer);gl.deleteBuffer(actorBuffer);gl.deleteProgram(program);}
+    dispose(){disposed=true;cancelAnimationFrame(frame);clear();canvas.removeEventListener("pointerdown",down);canvas.removeEventListener("pointermove",motion);for(const name of ["pointerup","pointercancel","lostpointercapture"])canvas.removeEventListener(name,up);canvas.removeEventListener("keydown",keydown);canvas.removeEventListener("blur",clear);canvas.removeEventListener("webglcontextlost",lost);window.removeEventListener("keyup",keyup);window.removeEventListener("blur",clear);window.removeEventListener("resize",resize);document.removeEventListener("visibilitychange",clear);gl.deleteBuffer(staticBuffer);gl.deleteBuffer(actorBuffer);gl.deleteProgram(program);}
   };
 }

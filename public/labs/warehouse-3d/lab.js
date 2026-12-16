@@ -1,15 +1,41 @@
 /* global document, window, fetch, AbortController, URLSearchParams */
 import { groupParts, matches, project } from "./model.js";
-import { createGame } from "./game.js";
 const $=id=>document.getElementById(id), svgNS="http://www.w3.org/2000/svg";
 const LIMIT=1000, SIZE=200, GROUPS=18;
 let parts=[],groups=[],page=0,selected=null,controller=null;
 const el=(tag,attrs)=>{const e=document.createElementNS(svgNS,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));return e;};
 const query=()=>$("query").value;
 const visible=()=>groups.slice(page*GROUPS,(page+1)*GROUPS);
-let game=null;
-try{game=createGame($("game"),{onPick:choose,onStatus:s=>{$("gpu-status").textContent=s;}});}catch{$("game").closest(".viewport").hidden=true;$("scene").hidden=false;$("fallback-controls").hidden=false;$("gpu-status").textContent="WebGL非対応";}
+let game=null, rendererPending=true, generation=0;
+
+// The normal SPA never imports this module. Even on the lab page, allow
+// the shell to paint before downloading/compiling the WebGL renderer.
+async function startGame(){
+  const token=++generation;
+  rendererPending=true;
+  $("gpu-status").textContent="3D読み込み中…";
+  await new Promise(resolve=>window.requestAnimationFrame(()=>window.requestAnimationFrame(resolve)));
+  if(token!==generation)return;
+  try{
+    const {createGame}=await import("./game.js");
+    if(token!==generation)return;
+    game=createGame($("game"),{onPick:choose,onStatus:s=>{$("gpu-status").textContent=s;}});
+    $("game").closest(".viewport").hidden=false;
+    $("scene").hidden=true;
+    $("fallback-controls").hidden=true;
+  }catch{
+    if(token!==generation)return;
+    $("game").closest(".viewport").hidden=true;
+    $("scene").hidden=false;
+    $("fallback-controls").hidden=false;
+    $("gpu-status").textContent="WebGL非対応";
+  }
+  rendererPending=false;
+  $("guide").disabled=!game||!selected;
+  if(game)settings();else draw();
+}
 function draw(){
+  if(rendererPending)return;
   if(game){game.update(visible(),g=>g.parts.some(v=>matches(v,query())),selected,Boolean(query().trim()));return;}
 
   const yaw=Number($("yaw").value),pitch=Number($("pitch").value),zoom=Number($("zoom").value)/100;
@@ -104,4 +130,12 @@ function settings(){if(!game)return;game.settings({mode:$("mode").value,quality:
 $("game-reset").addEventListener("click",()=>game?.reset());
 for(const id of ["mode","quality","resolution","cap","fov","sensitivity"])$(id).addEventListener("change",settings);
 $("guide").addEventListener("click",()=>{if(selected)game?.guide(selected);});
-window.addEventListener("pagehide",e=>{controller?.abort();if(!e.persisted)game?.dispose();});settings();draw();
+window.addEventListener("pagehide",()=>{
+  generation++;
+  rendererPending=true;
+  controller?.abort();
+  game?.dispose();
+  game=null;
+});
+window.addEventListener("pageshow",e=>{if(e.persisted)void startGame();});
+void startGame();
