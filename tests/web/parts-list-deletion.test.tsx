@@ -72,4 +72,5 @@ it("shows parent / child in both desktop and mobile part rows", async () => {
   vi.mocked(apiClient.listParts).mockResolvedValue({ items: [{ ...part(1), categoryId: 2, categoryName: "DCDCコンバータ", categoryParentName: "IC" }], total: 1, page: 1, pageSize: 50 });
   mount("/parts");
   await waitFor(() => expect(screen.getAllByText("IC / DCDCコンバータ").length).toBeGreaterThanOrEqual(2));
+  expect(screen.getAllByTitle("IC / DCDCコンバータ")).toHaveLength(2);
 });

@@ -73,12 +73,13 @@ export class PartsRepository {
     if (filters.keyword) {
       conditions.push(
         `(p.search_text LIKE ? OR l.name LIKE ?
+          OR (COALESCE(parent.name || ' / ', '') || c.name) LIKE ?
           OR EXISTS (SELECT 1 FROM part_attributes pa WHERE pa.part_id = p.id AND (pa.key LIKE ? OR pa.label LIKE ? OR pa.value LIKE ? OR pa.unit LIKE ?))
           OR EXISTS (SELECT 1 FROM part_attribute_values pav JOIN attribute_definitions ad ON ad.id = pav.attribute_definition_id WHERE pav.part_id = p.id AND (ad.key LIKE ? OR ad.label LIKE ? OR pav.value_text LIKE ? OR pav.display_value LIKE ?))
         )`,
       );
       const keyword = `%${filters.keyword.toLowerCase()}%`;
-      params.push(keyword, keyword, keyword, keyword, keyword, keyword, keyword, keyword, keyword, keyword);
+      params.push(...Array<string>(11).fill(keyword));
     }
 
     if (filters.categoryId) {
@@ -177,7 +178,7 @@ export class PartsRepository {
     const sortColumns: Record<string, string[]> = {
       modelNumber: ["p.model_number COLLATE NOCASE"],
       manufacturer: ["p.manufacturer COLLATE NOCASE"],
-      categoryName: ["(COALESCE((SELECT parent.name || ' / ' FROM categories parent WHERE parent.id = c.parent_id), '') || c.name) COLLATE NOCASE"],
+      categoryName: ["(COALESCE(parent.name || ' / ', '') || c.name) COLLATE NOCASE"],
       status: ["(s.id IS NULL)", "s.sort_order", "s.name COLLATE NOCASE"],
       stockQuantity: ["p.stock_quantity"],
       location: ["l.name COLLATE NOCASE", "p.case_number COLLATE NOCASE"],
@@ -206,6 +207,7 @@ export class PartsRepository {
         `SELECT COUNT(*) AS cnt
          FROM parts p
          JOIN categories c ON c.id = p.category_id
+         LEFT JOIN categories parent ON parent.id = c.parent_id
          LEFT JOIN locations l ON l.id = p.location_id
          LEFT JOIN part_statuses s ON s.id = p.status_id
          WHERE ${where}`,
@@ -221,10 +223,11 @@ export class PartsRepository {
     const pageParams = [...params, pageSize, (page - 1) * pageSize];
     const { results } = await this.db
       .prepare(
-        `SELECT p.*, c.name AS category_name, (SELECT parent.name FROM categories parent WHERE parent.id = c.parent_id) AS category_parent_name, c.slug AS category_slug, l.name AS location_name, l.code AS location_code,
+        `SELECT p.*, c.name AS category_name, parent.name AS category_parent_name, c.slug AS category_slug, l.name AS location_name, l.code AS location_code,
                 s.name AS status_name, s.slug AS status_slug, s.color AS status_color
          FROM parts p
          JOIN categories c ON c.id = p.category_id
+         LEFT JOIN categories parent ON parent.id = c.parent_id
          LEFT JOIN locations l ON l.id = p.location_id
          LEFT JOIN part_statuses s ON s.id = p.status_id
          WHERE ${where}
@@ -246,10 +249,11 @@ export class PartsRepository {
 
     const { results } = await this.db
       .prepare(
-        `SELECT p.*, c.name AS category_name, (SELECT parent.name FROM categories parent WHERE parent.id = c.parent_id) AS category_parent_name, c.slug AS category_slug, l.name AS location_name, l.code AS location_code,
+        `SELECT p.*, c.name AS category_name, parent.name AS category_parent_name, c.slug AS category_slug, l.name AS location_name, l.code AS location_code,
                 s.name AS status_name, s.slug AS status_slug, s.color AS status_color
          FROM parts p
          JOIN categories c ON c.id = p.category_id
+         LEFT JOIN categories parent ON parent.id = c.parent_id
          LEFT JOIN locations l ON l.id = p.location_id
          LEFT JOIN part_statuses s ON s.id = p.status_id
          WHERE ${where}
@@ -280,6 +284,7 @@ export class PartsRepository {
            COALESCE(SUM(CASE WHEN p.price IS NOT NULL THEN 1 ELSE 0 END), 0) AS valued_count
          FROM parts p
          JOIN categories c ON c.id = p.category_id
+         LEFT JOIN categories parent ON parent.id = c.parent_id
          LEFT JOIN locations l ON l.id = p.location_id
          LEFT JOIN part_statuses s ON s.id = p.status_id
          WHERE ${where}`,
@@ -298,6 +303,7 @@ export class PartsRepository {
     const { where, params } = this.buildWhereClause(filters);
     const from = `FROM parts p
        JOIN categories c ON c.id = p.category_id
+       LEFT JOIN categories parent ON parent.id = c.parent_id
        LEFT JOIN locations l ON l.id = p.location_id
        LEFT JOIN part_statuses s ON s.id = p.status_id
        WHERE ${where}`;
@@ -422,10 +428,11 @@ export class PartsRepository {
   async getById(id: number): Promise<PartSummary | null> {
     const row = await this.db
       .prepare(
-        `SELECT p.*, c.name AS category_name, (SELECT parent.name FROM categories parent WHERE parent.id = c.parent_id) AS category_parent_name, c.slug AS category_slug, l.name AS location_name, l.code AS location_code,
+        `SELECT p.*, c.name AS category_name, parent.name AS category_parent_name, c.slug AS category_slug, l.name AS location_name, l.code AS location_code,
                 s.name AS status_name, s.slug AS status_slug, s.color AS status_color
          FROM parts p
          JOIN categories c ON c.id = p.category_id
+         LEFT JOIN categories parent ON parent.id = c.parent_id
          LEFT JOIN locations l ON l.id = p.location_id
          LEFT JOIN part_statuses s ON s.id = p.status_id
          WHERE p.id = ?`,
@@ -702,10 +709,11 @@ export class PartsRepository {
   async rebuildSearchTextForCategory(categoryId: number): Promise<void> {
     const { results } = await this.db
       .prepare(
-        `SELECT p.*, c.name AS category_name, (SELECT parent.name FROM categories parent WHERE parent.id = c.parent_id) AS category_parent_name, c.slug AS category_slug, l.name AS location_name, l.code AS location_code,
+        `SELECT p.*, c.name AS category_name, parent.name AS category_parent_name, c.slug AS category_slug, l.name AS location_name, l.code AS location_code,
                 s.name AS status_name, s.slug AS status_slug, s.color AS status_color
          FROM parts p
          JOIN categories c ON c.id = p.category_id
+         LEFT JOIN categories parent ON parent.id = c.parent_id
          LEFT JOIN locations l ON l.id = p.location_id
          LEFT JOIN part_statuses s ON s.id = p.status_id
          WHERE p.category_id = ?`,
@@ -722,9 +730,9 @@ export class PartsRepository {
       const chunk = ids.slice(start, start + 80);
       const marks = chunk.map(() => "?").join(", ");
       const { results } = await this.db.prepare(
-        "SELECT p.*, c.name AS category_name, (SELECT parent.name FROM categories parent WHERE parent.id = c.parent_id) AS category_parent_name, c.slug AS category_slug, l.name AS location_name, l.code AS location_code, " +
+        "SELECT p.*, c.name AS category_name, parent.name AS category_parent_name, c.slug AS category_slug, l.name AS location_name, l.code AS location_code, " +
         "s.name AS status_name, s.slug AS status_slug, s.color AS status_color " +
-        "FROM parts p JOIN categories c ON c.id = p.category_id " +
+        "FROM parts p JOIN categories c ON c.id = p.category_id LEFT JOIN categories parent ON parent.id = c.parent_id " +
         "LEFT JOIN locations l ON l.id = p.location_id LEFT JOIN part_statuses s ON s.id = p.status_id " +
         "WHERE p.id IN (" + marks + ")",
       ).bind(...chunk).all<DbPartRow>();

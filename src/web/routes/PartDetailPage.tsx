@@ -75,7 +75,7 @@ function PartDetailContent({ id }: { id: number }) {
       <section className="panel-card p-3 sm:p-4">
         <div className="flex flex-col items-start justify-between gap-3 sm:flex-row">
           <div className="min-w-0">
-            <Link to={`/parts?categoryId=${part.categoryId}`} className="text-xs text-app-link hover:underline">{formatCategoryPath(part)}</Link>
+            <Link to={`/parts?categoryId=${part.categoryId}`} className="text-xs text-app-link hover:underline [overflow-wrap:anywhere]" title={formatCategoryPath(part)}>{formatCategoryPath(part)}</Link>
             <h1 className="break-words text-xl font-semibold text-slate-950 sm:text-2xl">{part.modelNumber}</h1>
             <p className="mt-1 max-w-3xl break-words text-sm text-slate-500">{part.description}</p>
           </div>

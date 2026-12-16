@@ -496,7 +496,7 @@ export function PartsListPage() {
             onClick={(e) => { e.stopPropagation(); sortByKey("categoryName"); }}
             title="カテゴリで並び替え"
           >
-            {formatCategoryPath(part)}
+            <span className="block whitespace-normal [overflow-wrap:anywhere]" title={formatCategoryPath(part)}>{formatCategoryPath(part)}</span>
           </button>
         ),
         sortValue: (part) => formatCategoryPath(part),
@@ -1222,7 +1222,7 @@ export function PartsListPage() {
                         <button className="toolbar-icon !size-6" onClick={() => setExpandedId(expandedId === part.id ? null : part.id)}>{expandedId === part.id ? "−" : "+"}</button>
                       </td>
                       {visibleColumns.map((column) => (
-                        <td key={column.key} className="overflow-hidden text-ellipsis whitespace-nowrap" onClick={column.key === "actions" ? (event) => event.stopPropagation() : undefined}>{column.render(part)}</td>
+                        <td key={column.key} className={column.key === "categoryName" ? "whitespace-normal [overflow-wrap:anywhere]" : "overflow-hidden text-ellipsis whitespace-nowrap"} onClick={column.key === "actions" ? (event) => event.stopPropagation() : undefined}>{column.render(part)}</td>
                       ))}
                     </tr>
                     {expandedId === part.id && (
@@ -1252,7 +1252,7 @@ export function PartsListPage() {
                 <div className="flex min-w-0 items-start justify-between gap-2 pl-7">
                   <div className="min-w-0 flex-1">
                     <Link className="mobile-part-title block text-base font-semibold text-app-link" to={`/parts/${part.id}`} onClick={(event) => event.stopPropagation()}>{part.modelNumber}</Link>
-                    <p className="mobile-part-meta mt-1 text-xs text-slate-500">{formatCategoryPath(part)}</p>
+                    <p className="mobile-part-meta mt-1 text-xs text-slate-500 [overflow-wrap:anywhere]" title={formatCategoryPath(part)}>{formatCategoryPath(part)}</p>
                   </div>
                   {isLowStock(part) && <span className="badge shrink-0 bg-app-soft text-app-danger">低在庫</span>}
                 </div>

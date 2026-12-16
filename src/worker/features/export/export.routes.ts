@@ -8,6 +8,7 @@ import { ExportService, type ExportFormat, type JsonMode } from "./export.servic
 export const exportRoutes = new Hono<Env>();
 
 const exportQuerySchema = z.object({
+  q: z.string().trim().optional(),
   categoryId: z.coerce.number().int().positive().optional(),
   categorySlug: z.string().trim().min(1).optional(),
   format: z.enum(["excel", "pdf", "json", "csv"]).default("json"),
@@ -17,12 +18,14 @@ const exportQuerySchema = z.object({
 exportRoutes.get("/parts", async (c) => {
   const params = new URL(c.req.url).searchParams;
   const query = exportQuerySchema.parse({
+    q: params.get("q") || undefined,
     categoryId: params.get("categoryId") || undefined,
     categorySlug: params.get("categorySlug") || undefined,
     format: params.get("format") || undefined,
     mode: params.get("mode") || undefined,
   });
   const filters: PartListFilters = {
+    keyword: query.q,
     categoryId: query.categoryId,
     categorySlug: query.categorySlug,
   };
