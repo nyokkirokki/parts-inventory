@@ -1,12 +1,17 @@
 /* global document, window, fetch, AbortController, URLSearchParams */
 import { groupParts, matches, project } from "./model.js";
+import { createGame } from "./game.js";
 const $=id=>document.getElementById(id), svgNS="http://www.w3.org/2000/svg";
 const LIMIT=1000, SIZE=200, GROUPS=18;
 let parts=[],groups=[],page=0,selected=null,controller=null;
 const el=(tag,attrs)=>{const e=document.createElementNS(svgNS,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));return e;};
 const query=()=>$("query").value;
 const visible=()=>groups.slice(page*GROUPS,(page+1)*GROUPS);
+let game=null;
+try{game=createGame($("game"),{onPick:choose,onStatus:s=>{$("gpu-status").textContent=s;}});}catch{$("game").closest(".viewport").hidden=true;$("scene").hidden=false;$("fallback-controls").hidden=false;$("gpu-status").textContent="WebGL非対応";}
 function draw(){
+  if(game){game.update(visible(),g=>g.parts.some(v=>matches(v,query())),selected,Boolean(query().trim()));return;}
+
   const yaw=Number($("yaw").value),pitch=Number($("pitch").value),zoom=Number($("zoom").value)/100;
   const p=v=>project(v,yaw,pitch), faces=[],labels=[],nodes=[],points=[];
   const rackCount=Math.max(1,Math.ceil(visible().length/6)),w=rackCount*4.5,d=4;
@@ -95,4 +100,7 @@ $("load").addEventListener("click",()=>void load());$("query").addEventListener(
 $("prev").addEventListener("click",()=>{if(page>0){page--;render();}});$("next").addEventListener("click",()=>{if((page+1)*GROUPS<groups.length){page++;render();}});
 for(const id of ["yaw","pitch","zoom"])$(id).addEventListener("input",draw);
 $("reset").addEventListener("click",()=>{$("yaw").value="35";$("pitch").value="35";$("zoom").value="100";draw();});
-window.addEventListener("pagehide",()=>controller?.abort());draw();
+function settings(){if(!game)return;game.settings({mode:$("mode").value,quality:$("quality").value,resolution:Number($("resolution").value),cap:Number($("cap").value)});draw();}
+$("game-reset").addEventListener("click",()=>game?.reset());
+for(const id of ["mode","quality","resolution","cap"])$(id).addEventListener("change",settings);
+window.addEventListener("pagehide",e=>{controller?.abort();if(!e.persisted)game?.dispose();});settings();draw();
