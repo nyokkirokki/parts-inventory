@@ -135,11 +135,12 @@ async function deploy(pr) {
     run([...cli, "preview", "secret", "bulk", secretsFile, "--config", previewFile, "--name", names.preview]);
     // Query the authenticated API rather than parsing the CLI's human/machine output.
     const deployed = await previewByName(names.preview);
-    const url = deployed?.urls?.find((value) => {
+    const matchedUrl = deployed?.urls?.find((value) => {
       const target = new URL(value);
       return target.protocol === "https:" && target.hostname.startsWith(names.preview + "-" + WORKER + ".") && target.hostname.endsWith(".workers.dev") && !target.username && !target.password && !target.search && !target.hash && target.pathname === "/";
     });
-    if (!url) throw new Error("No expected workers.dev Preview URL");
+    if (!matchedUrl) throw new Error("No expected workers.dev Preview URL");
+    const url = new URL(matchedUrl).origin;
     // Auth must fail closed, and the authenticated app must actually be able to read D1.
     const auth = "Basic " + Buffer.from(user + ":" + password).toString("base64");
     let ready = false;
