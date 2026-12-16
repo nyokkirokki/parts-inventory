@@ -29,9 +29,10 @@ export class CategoriesRepository {
   }
 
   async findByName(name: string): Promise<Category | null> {
-    const row = await this.db.prepare("SELECT * FROM categories WHERE name = ? COLLATE NOCASE LIMIT 1")
-      .bind(name).first<DbCategoryRow>();
-    return row ? mapCategory(row) : null;
+    const { results } = await this.db.prepare("SELECT * FROM categories WHERE name = ? COLLATE NOCASE LIMIT 2")
+      .bind(name).all<DbCategoryRow>();
+    if (results.length > 1) throw new AppError("AMBIGUOUS_CATEGORY", "同名のカテゴリがあります。カテゴリのslugを指定してください。", 409);
+    return results[0] ? mapCategory(results[0]) : null;
   }
 
   async findBySlug(slug: string): Promise<Category | null> {
