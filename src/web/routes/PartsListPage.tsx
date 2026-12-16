@@ -747,7 +747,7 @@ export function PartsListPage() {
   const sortedParts = useMemo(() => {
     if (!sortState.key || !sortState.direction) return filteredParts;
     // サーバーが全体ソート済みの列はサーバー順をそのまま信頼する。
-    if (SERVER_SORT_KEYS.has(sortState.key)) return filteredParts;
+    if (SERVER_SORT_KEYS.has(sortState.key) || (selectedCategoryId && /^(?:mixed_)?attr_/.test(sortState.key))) return filteredParts;
     const column = columns.find((item) => item.key === sortState.key);
     if (!column) return filteredParts;
 
@@ -780,7 +780,7 @@ export function PartsListPage() {
 
       return sortState.direction === "asc" ? result : -result;
     });
-  }, [columns, filteredParts, sortState]);
+  }, [columns, filteredParts, sortState, selectedCategoryId]);
 
   function toggleSelectAll() {
     if (selectedIds.size === sortedParts.length) {
@@ -798,13 +798,13 @@ export function PartsListPage() {
   }
 
   async function bulkArchive() {
-    if (selectedIds.size === 0) return;
+    if (isLoading || selectedIds.size === 0) return;
     if (!confirm(`選択された ${selectedIds.size} 件の部品をアーカイブしますか？`)) return;
     await runMutation(() => apiClient.bulkArchiveParts([...selectedIds]), "一括アーカイブに失敗しました。");
   }
 
   async function bulkUpdate(data: BulkUpdatePartsInput) {
-    if (selectedIds.size === 0) return;
+    if (isLoading || selectedIds.size === 0) return;
     if (await runMutation(() => apiClient.bulkUpdateParts([...selectedIds], data), "一括編集に失敗しました。")) setIsBulkEditing(false);
   }
 

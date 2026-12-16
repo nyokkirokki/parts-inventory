@@ -133,10 +133,11 @@ export function createGame(canvas,{onPick,onStatus}){
     if(!blocked(position[0],nz,world.obstacles))position[2]=nz;
     return true;
   }
+  function wake(){if(!disposed&&!document.hidden&&!frame){last=0;frame=requestAnimationFrame(tick);}}
   function tick(t){
-    if(disposed)return;const dt=Math.min(.05,(t-last)/1000||0);last=t;
+    frame=0;if(disposed||document.hidden)return;const dt=Math.min(.05,(t-last)/1000||0);last=t;
     if(!document.hidden){if(movement(dt))dirty=true;if(dirty&&(!cap||t-lastDraw>=1000/cap-1)){draw();dirty=false;lastDraw=t;drawCount++;}if(!reportAt)reportAt=t;if(t-reportAt>=1000){measured=Math.round(drawCount*1000/(t-reportAt));drawCount=0;reportAt=t;onStatus(mode.toUpperCase()+" · "+canvas.width+"×"+canvas.height+" · "+quality.toUpperCase()+" · "+measured+" FPS (実描画)");}}else{drawCount=0;reportAt=0;}
-    frame=requestAnimationFrame(tick);
+    if(dirty||keys.size||stick.some(Boolean))frame=requestAnimationFrame(tick);else{last=0;reportAt=0;drawCount=0;}
   }
   function pick(cx,cy){
     const rect=canvas.getBoundingClientRect(),c=camera(),halfFov=Math.tan(fov*Math.PI/360);
@@ -159,28 +160,30 @@ export function createGame(canvas,{onPick,onStatus}){
     const dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;p.travel+=Math.hypot(dx,dy);
     if(p.move)stick=[clamp((p.x-p.sx)/45,-1,1),clamp((p.y-p.sy)/45,-1,1)];
     else{yaw-=dx*.005*sensitivity;pitch=clamp(pitch-dy*.005*sensitivity,-1.1,1.1);dirty=true;}
+    wake();
   }
   function up(e){
     const p=pointers.get(e.pointerId);if(!p)return;pointers.delete(e.pointerId);
     if(p.move){moveId=null;stick=[0,0];}else{lookId=null;if(e.type==="pointerup"&&p.travel<7)pick(e.clientX,e.clientY);}
   }
   const controls=new Set(["KeyW","KeyA","KeyS","KeyD","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","ShiftLeft"]);
-  function keydown(e){if(controls.has(e.code)){e.preventDefault();keys.add(e.code);}}
+  function keydown(e){if(controls.has(e.code)){e.preventDefault();keys.add(e.code);wake();}}
   function keyup(e){keys.delete(e.code);}
   function clear(){keys.clear();pointers.clear();stick=[0,0];lookId=null;moveId=null;}
-  const resize=()=>{dirty=true;};
+  const resize=()=>{dirty=true;wake();};
+  const visibility=()=>{clear();if(document.hidden){cancelAnimationFrame(frame);frame=0;last=0;}else resize();};
   canvas.addEventListener("pointerdown",down);canvas.addEventListener("pointermove",motion);
   for(const name of ["pointerup","pointercancel","lostpointercapture"])canvas.addEventListener(name,up);
   canvas.addEventListener("keydown",keydown);window.addEventListener("keyup",keyup);canvas.addEventListener("blur",clear);window.addEventListener("blur",clear);window.addEventListener("resize",resize);
   const lost=e=>{e.preventDefault();disposed=true;cancelAnimationFrame(frame);clear();onStatus("GPUコンテキストが失われました。ページを再読み込みしてください。");};
   canvas.addEventListener("webglcontextlost",lost);
-  document.addEventListener("visibilitychange",clear);
-  upload();frame=requestAnimationFrame(tick);
+  document.addEventListener("visibilitychange",visibility);
+  upload();wake();
   return {
-    update(groups,match,selected,searching){if(disposed)return;world=warehouse(groups,match,selected,searching,quality);upload();},
-    settings(s){mode=s.mode;quality=s.quality;resolution=s.resolution;cap=s.cap;fov=clamp(s.fov,55,100);sensitivity=clamp(s.sensitivity,.4,2);dirty=true;},
-    guide(key){const b=world.boxes.find(v=>v.key===key&&v.material===3);if(!b||disposed)return;position=[b.pos[0]+b.size[0]/2,0,b.pos[2]+b.size[2]+1.8];yaw=Math.PI;pitch=Math.atan2(b.pos[1]+b.size[1]/2-1.65,2.45);dirty=true;},
-    reset(){position=[0,0,8];yaw=Math.PI;pitch=0;dirty=true;},
-    dispose(){disposed=true;cancelAnimationFrame(frame);clear();canvas.removeEventListener("pointerdown",down);canvas.removeEventListener("pointermove",motion);for(const name of ["pointerup","pointercancel","lostpointercapture"])canvas.removeEventListener(name,up);canvas.removeEventListener("keydown",keydown);canvas.removeEventListener("blur",clear);canvas.removeEventListener("webglcontextlost",lost);window.removeEventListener("keyup",keyup);window.removeEventListener("blur",clear);window.removeEventListener("resize",resize);document.removeEventListener("visibilitychange",clear);gl.deleteBuffer(staticBuffer);gl.deleteBuffer(actorBuffer);gl.deleteProgram(program);}
+    update(groups,match,selected,searching){if(disposed)return;world=warehouse(groups,match,selected,searching,quality);upload();wake();},
+    settings(s){mode=s.mode;quality=s.quality;resolution=s.resolution;cap=s.cap;fov=clamp(s.fov,55,100);sensitivity=clamp(s.sensitivity,.4,2);dirty=true;wake();},
+    guide(key){const b=world.boxes.find(v=>v.key===key&&v.material===3);if(!b||disposed)return;position=[b.pos[0]+b.size[0]/2,0,b.pos[2]+b.size[2]+1.8];yaw=Math.PI;pitch=Math.atan2(b.pos[1]+b.size[1]/2-1.65,2.45);dirty=true;wake();},
+    reset(){position=[0,0,8];yaw=Math.PI;pitch=0;dirty=true;wake();},
+    dispose(){disposed=true;cancelAnimationFrame(frame);clear();canvas.removeEventListener("pointerdown",down);canvas.removeEventListener("pointermove",motion);for(const name of ["pointerup","pointercancel","lostpointercapture"])canvas.removeEventListener(name,up);canvas.removeEventListener("keydown",keydown);canvas.removeEventListener("blur",clear);canvas.removeEventListener("webglcontextlost",lost);window.removeEventListener("keyup",keyup);window.removeEventListener("blur",clear);window.removeEventListener("resize",resize);document.removeEventListener("visibilitychange",visibility);gl.deleteBuffer(staticBuffer);gl.deleteBuffer(actorBuffer);gl.deleteProgram(program);}
   };
 }

@@ -3,6 +3,7 @@ import { AppError } from "../../middleware/error-handler";
 import type { DbPartAttributeRow, DbPartAttributeValueRow, DbPartRow, DbStockMovementRow, DbTagRow } from "../../types";
 import { mapAttribute, mapMovement, mapPart, mapPartAttributeValue, mapTag, toSearchText } from "../../utils";
 import type { PartWriteInput, StockChangeInput } from "./parts.schemas";
+import { specificationSort } from "./specification-sort";
 
 export type PartListFilters = {
   keyword?: string;
@@ -131,37 +132,29 @@ export class PartsRepository {
         for (const [key, raw] of Object.entries(attrs)) {
           const { op, val } = normalizeAttributeFilter(raw);
           const numVal = Number(val);
-          const isNumeric = val !== "" && !Number.isNaN(numVal);
+          const isNumeric = val.trim() !== "" && Number.isFinite(numVal);
 
-          if (op === "contains") {
-            conditions.push(
-              `EXISTS (
-                SELECT 1 FROM part_attribute_values pav
-                JOIN attribute_definitions ad ON ad.id = pav.attribute_definition_id
-                WHERE pav.part_id = p.id AND ad.key = ? AND pav.value_text LIKE ?
-              )`,
-            );
-            params.push(key, `%${val}%`);
-          } else if (isNumeric && op in numericAttributeOperators) {
-            const sqlOp = numericAttributeOperators[op as keyof typeof numericAttributeOperators];
-            conditions.push(
-              `EXISTS (
-                SELECT 1 FROM part_attribute_values pav
-                JOIN attribute_definitions ad ON ad.id = pav.attribute_definition_id
-                WHERE pav.part_id = p.id AND ad.key = ? AND pav.value_number ${sqlOp} ?
-              )`,
-            );
-            params.push(key, numVal);
-          } else {
-            conditions.push(
-              `EXISTS (
-                SELECT 1 FROM part_attribute_values pav
-                JOIN attribute_definitions ad ON ad.id = pav.attribute_definition_id
-                WHERE pav.part_id = p.id AND ad.key = ? AND (pav.value_text = ? OR pav.value_number = ?)
-              )`,
-            );
-            params.push(key, String(val), isNumeric ? numVal : Number.NaN);
-          }
+          const condition = op === "contains" ? "v.raw LIKE ?" :
+            isNumeric && op in numericAttributeOperators ? "v.numeric " + numericAttributeOperators[op as keyof typeof numericAttributeOperators] + " ?" :
+            "(v.raw = ? OR v.numeric = ?)";
+          conditions.push(`EXISTS (
+            SELECT 1 FROM (
+              SELECT ad.key, pav.value_text AS raw, pav.value_number AS numeric
+              FROM part_attribute_values pav JOIN attribute_definitions ad ON ad.id=pav.attribute_definition_id
+              WHERE pav.part_id=p.id AND ad.category_id=p.category_id
+              UNION ALL
+              SELECT pa.key, pa.value, CASE WHEN json_valid(trim(pa.value)) THEN
+                CASE WHEN json_type(trim(pa.value)) IN ('integer','real') THEN CAST(pa.value AS REAL) END END
+              FROM part_attributes pa WHERE pa.part_id=p.id AND NOT EXISTS (
+                SELECT 1 FROM part_attribute_values pv JOIN attribute_definitions ad ON ad.id=pv.attribute_definition_id
+                WHERE pv.part_id=p.id AND ad.category_id=p.category_id AND ad.key=pa.key
+              )
+            ) v WHERE v.key=? AND ${condition}
+          )`);
+          params.push(key);
+          if (op === "contains") params.push("%" + val + "%");
+          else if (isNumeric && op in numericAttributeOperators) params.push(numVal);
+          else params.push(String(val), isNumeric ? numVal : null);
         }
       } catch {
         // Ignore invalid JSON
@@ -216,20 +209,22 @@ export class PartsRepository {
       .first<{ cnt: number }>();
     const total = countRow?.cnt ?? 0;
 
-    const orderBy = this.buildOrderBy(filters);
+    const spec = specificationSort(filters);
+    const orderBy = spec?.order ?? this.buildOrderBy(filters);
     const pageSize = Math.min(Math.max(filters.pageSize ?? 50, 1), 200);
     const page = Math.max(filters.page ?? 1, 1);
 
-    const pageParams = [...params, pageSize, (page - 1) * pageSize];
+    const pageParams = [...(spec?.params ?? []), ...params, pageSize, (page - 1) * pageSize];
     const { results } = await this.db
       .prepare(
-        `SELECT p.*, c.name AS category_name, parent.name AS category_parent_name, c.slug AS category_slug, l.name AS location_name, l.code AS location_code,
+        `${spec?.prefix ?? ""}SELECT p.*, c.name AS category_name, parent.name AS category_parent_name, c.slug AS category_slug, l.name AS location_name, l.code AS location_code,
                 s.name AS status_name, s.slug AS status_slug, s.color AS status_color
          FROM parts p
          JOIN categories c ON c.id = p.category_id
          LEFT JOIN categories parent ON parent.id = c.parent_id
          LEFT JOIN locations l ON l.id = p.location_id
          LEFT JOIN part_statuses s ON s.id = p.status_id
+         ${spec?.join ?? ""}
          WHERE ${where}
          ORDER BY ${orderBy}
          LIMIT ? OFFSET ?`,
@@ -245,21 +240,23 @@ export class PartsRepository {
   // list() と同じ WHERE・JOIN・ORDER BY を使うが LIMIT/OFFSET は付けない。
   async listAll(filters: PartListFilters): Promise<PartSummary[]> {
     const { where, params } = this.buildWhereClause(filters);
-    const orderBy = this.buildOrderBy(filters);
+    const spec = specificationSort(filters);
+    const orderBy = spec?.order ?? this.buildOrderBy(filters);
 
     const { results } = await this.db
       .prepare(
-        `SELECT p.*, c.name AS category_name, parent.name AS category_parent_name, c.slug AS category_slug, l.name AS location_name, l.code AS location_code,
+        `${spec?.prefix ?? ""}SELECT p.*, c.name AS category_name, parent.name AS category_parent_name, c.slug AS category_slug, l.name AS location_name, l.code AS location_code,
                 s.name AS status_name, s.slug AS status_slug, s.color AS status_color
          FROM parts p
          JOIN categories c ON c.id = p.category_id
          LEFT JOIN categories parent ON parent.id = c.parent_id
          LEFT JOIN locations l ON l.id = p.location_id
          LEFT JOIN part_statuses s ON s.id = p.status_id
+         ${spec?.join ?? ""}
          WHERE ${where}
          ORDER BY ${orderBy}`,
       )
-      .bind(...params)
+      .bind(...(spec?.params ?? []), ...params)
       .all<DbPartRow>();
 
     return this.hydrateParts(results);

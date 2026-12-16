@@ -159,7 +159,7 @@ it("shows parent and child specification values and toggles mixed-category sorti
     {...part(3),attributes:[{key:"spec_11",value:"0805"}]},
     part(4),
   ];
-  vi.mocked(apiClient.listParts).mockResolvedValue({items:rows,total:4,page:1,pageSize:50});
+  vi.mocked(apiClient.listParts).mockImplementation(async params => ({items:params.get("sort")==="mixed_attr_11" ? (params.get("direction")==="asc" ? [rows[1],rows[2],rows[0],rows[3]] : [rows[0],rows[2],rows[1],rows[3]]) : rows,total:4,page:1,pageSize:50}));
   mount("/parts?categoryId=1");
   const heading = await screen.findByRole("columnheader",{name:/パッケージ/});
   const order = () => within(screen.getByRole("table")).getAllByRole("link",{name:/^Part-/}).map(el=>el.textContent);
