@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type DragE
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import type { Category, CategoryListHeader, PartStatus, PartSummary, Tag } from "@shared/types";
 import { PartsSearchInput } from "../components/parts/PartsSearchInput";
+import { CategorySidebar } from "../components/parts/CategorySidebar";
 import { Skeleton } from "../components/ui/Skeleton";
 import { apiClient, type BulkUpdatePartsInput } from "../lib/api-client";
 import { getColumnOrderScope, getStoredColumnOrder, getStoredHiddenColumns, hasStoredHiddenColumns, removeStoredColumnOrder, setStoredColumnOrder, setStoredHiddenColumns } from "../lib/column-order-storage";
@@ -930,7 +931,8 @@ export function PartsListPage() {
   }
 
   return (
-    <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_300px]">
+    <div className="grid min-w-0 items-start gap-3 lg:grid-cols-[200px_minmax(0,1fr)] 2xl:grid-cols-[200px_minmax(0,1fr)_280px]">
+      <CategorySidebar categories={categories} selectedId={selectedCategoryId} onSelect={(id) => updateFilter("categoryId", id)} isLoading={isLoading} />
       <section className="min-w-0 panel-card">
         <div className="border-b border-slate-200 px-3 py-2">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -1309,7 +1311,7 @@ export function PartsListPage() {
         )}
       </section>
 
-      <aside className="grid content-start gap-2">
+      <aside className="grid min-w-0 content-start gap-2 lg:col-start-2 2xl:col-start-3">
         <section className="panel-card p-3">
           <h2 className="mb-2 text-sm font-semibold">最近の変更</h2>
           <div className="grid gap-2 text-xs">
