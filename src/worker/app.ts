@@ -16,6 +16,7 @@ import { projectsRoutes } from "./features/projects/projects.routes";
 import { statusesRoutes } from "./features/statuses/statuses.routes";
 import { tagsRoutes } from "./features/tags/tags.routes";
 import type { Env } from "./types";
+import { isWarehouseLabPath } from "./features/experiments/warehouse-flag";
 
 export const app = new Hono<Env>();
 
@@ -59,11 +60,16 @@ app.notFound(async (c) => {
   if (c.req.path === "/api" || c.req.path.startsWith("/api/")) {
     return c.json({ error: { code: "NOT_FOUND", message: "Route not found." } }, 404);
   }
+  // Experiment kill switch: apply after authentication, before static assets or SPA fallback.
+  const warehouseLab = isWarehouseLabPath(new URL(c.req.url).pathname);
+  if (warehouseLab && c.env.WAREHOUSE_3D_ENABLED !== "true") {
+    return c.json({ error: { code: "NOT_FOUND", message: "Route not found." } }, 404);
+  }
   if (c.env.ASSETS) {
     let asset = await c.env.ASSETS.fetch(c.req.raw);
     // SPA deep links must fall back *after* Basic auth and CSRF middleware.
     // Static assets or API misses must never be rewritten to index.html.
-    if (asset.status === 404 && c.req.method === "GET" &&
+    if (!warehouseLab && asset.status === 404 && c.req.method === "GET" &&
         c.req.header("accept")?.includes("text/html")) {
       asset = await c.env.ASSETS.fetch(new Request(new URL("/index.html", c.req.url), {
         method: "GET",

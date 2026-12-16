@@ -7,6 +7,7 @@ export type Env = {
     GITHUB_REPOSITORY?: string;
     GITHUB_ISSUE_ASSIGNEE?: string;
     ASSETS?: Fetcher;
+    WAREHOUSE_3D_ENABLED?: string;
   };
 };
 
