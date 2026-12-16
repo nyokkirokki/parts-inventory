@@ -49,7 +49,7 @@ function draw(){
   $("scene").replaceChildren(...nodes);
 }
 function choose(key){
-  selected=key;const g=groups.find(v=>v.key===key);if(!g)return;
+  selected=key;const g=groups.find(v=>v.key===key);if(!g)return;$("guide").disabled=!game;
   const h=document.createElement("strong");h.textContent=g.location+" / "+g.bin;
   const list=document.createElement("ul");
   for(const p of g.parts.filter(v=>matches(v,query()))){
@@ -61,7 +61,7 @@ function choose(key){
   draw();
 }
 function render(){
-  $("bins").replaceChildren();selected=null;$("details").textContent="棚の箱または一覧を選択してください。";
+  $("bins").replaceChildren();selected=null;$("guide").disabled=true;$("details").textContent="棚の箱または一覧を選択してください。";
   visible().forEach((g,i)=>{
     const b=document.createElement("button");b.type="button";b.dataset.key=g.key;b.setAttribute("aria-pressed","false");
     b.textContent=(page*GROUPS+i+1)+"　"+g.location+" / "+g.bin+"（"+g.parts.length+"種類）";b.addEventListener("click",()=>choose(g.key));$("bins").append(b);
@@ -100,7 +100,8 @@ $("load").addEventListener("click",()=>void load());$("query").addEventListener(
 $("prev").addEventListener("click",()=>{if(page>0){page--;render();}});$("next").addEventListener("click",()=>{if((page+1)*GROUPS<groups.length){page++;render();}});
 for(const id of ["yaw","pitch","zoom"])$(id).addEventListener("input",draw);
 $("reset").addEventListener("click",()=>{$("yaw").value="35";$("pitch").value="35";$("zoom").value="100";draw();});
-function settings(){if(!game)return;game.settings({mode:$("mode").value,quality:$("quality").value,resolution:Number($("resolution").value),cap:Number($("cap").value)});draw();}
+function settings(){if(!game)return;game.settings({mode:$("mode").value,quality:$("quality").value,resolution:Number($("resolution").value),cap:Number($("cap").value),fov:Number($("fov").value),sensitivity:Number($("sensitivity").value)});draw();}
 $("game-reset").addEventListener("click",()=>game?.reset());
-for(const id of ["mode","quality","resolution","cap"])$(id).addEventListener("change",settings);
+for(const id of ["mode","quality","resolution","cap","fov","sensitivity"])$(id).addEventListener("change",settings);
+$("guide").addEventListener("click",()=>{if(selected)game?.guide(selected);});
 window.addEventListener("pagehide",e=>{controller?.abort();if(!e.persisted)game?.dispose();});settings();draw();

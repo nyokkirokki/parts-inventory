@@ -90,14 +90,14 @@ export function createGame(canvas,{onPick,onStatus}){
   const staticBuffer=gl.createBuffer(),actorBuffer=gl.createBuffer();
   const loc=Object.fromEntries(["uEye","uRight","uUp","uForward","uAspect","uFov","uQuality"].map(n=>[n,gl.getUniformLocation(program,n)]));
   const attrib=["aPos","aNormal","aColor","aMaterial"].map(n=>gl.getAttribLocation(program,n));
-  let world=warehouse([],()=>false,null,false),count=0,quality="high",resolution=1,cap=60,mode="fps";
-  let position=[0,0,8],yaw=Math.PI,pitch=0,frame=0,last=0,lastDraw=0,dirty=true,disposed=false;
+  let world=warehouse([],()=>false,null,false),count=0,quality="high",resolution=1,cap=60,mode="fps",fov=70,sensitivity=1;
+  let position=[0,0,8],yaw=Math.PI,pitch=0,frame=0,last=0,lastDraw=0,dirty=true,disposed=false,drawCount=0,reportAt=0,measured=0;
   let keys=new Set(),pointers=new Map(),stick=[0,0],lookId=null,moveId=null;
   function upload(){const data=vertices(world.boxes);gl.bindBuffer(gl.ARRAY_BUFFER,staticBuffer);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);count=data.length/10;dirty=true;}
   function bind(buffer){gl.bindBuffer(gl.ARRAY_BUFFER,buffer);attrib.forEach((a,i)=>{gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,i===3?1:3,gl.FLOAT,false,40,i*12);});}
   function camera(){
     const forward=[Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)];
-    const right=norm(cross([0,1,0],forward)),up=cross(forward,right);
+    const right=norm(cross(forward,[0,1,0])),up=cross(right,forward);
     let eye=add(position,[0,1.65,0]);
     if(mode==="tps"){
       const offset=add(mul(forward,-3.2),[0,1.05,0]);const d=norm(offset);
@@ -114,20 +114,20 @@ export function createGame(canvas,{onPick,onStatus}){
     if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
     gl.viewport(0,0,w,h);gl.clearColor(.13,.19,.23,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     const c=camera();for(const [name,val] of Object.entries({uEye:c.eye,uForward:c.forward,uRight:c.right,uUp:c.up}))gl.uniform3fv(loc[name],val);
-    gl.uniform1f(loc.uAspect,w/h);gl.uniform1f(loc.uFov,1/Math.tan(Math.PI/6));gl.uniform1f(loc.uQuality,quality==="high"?2:quality==="medium"?1:0);
+    gl.uniform1f(loc.uAspect,w/h);gl.uniform1f(loc.uFov,1/Math.tan(fov*Math.PI/360));gl.uniform1f(loc.uQuality,quality==="high"?2:quality==="medium"?1:0);
     bind(staticBuffer);gl.drawArrays(gl.TRIANGLES,0,count);
     if(mode==="tps"){
       const [x,,z]=position;
       const data=vertices([{pos:[x-.22,.75,z-.15],size:[.44,.65,.30],color:palette.avatar},{pos:[x-.16,1.4,z-.16],size:[.32,.32,.32],color:[.76,.58,.42]},{pos:[x-.19,0,z-.13],size:[.16,.75,.26],color:palette.dark},{pos:[x+.03,0,z-.13],size:[.16,.75,.26],color:palette.dark}]);
       gl.bindBuffer(gl.ARRAY_BUFFER,actorBuffer);gl.bufferData(gl.ARRAY_BUFFER,data,gl.DYNAMIC_DRAW);bind(actorBuffer);gl.drawArrays(gl.TRIANGLES,0,data.length/10);
     }
-    onStatus(mode.toUpperCase()+" · "+w+"×"+h+" · "+quality.toUpperCase());
+    onStatus(mode.toUpperCase()+" · "+w+"×"+h+" · "+quality.toUpperCase()+" · "+measured+" FPS (実描画)");
   }
   function movement(dt){
     let x=(keys.has("KeyD")||keys.has("ArrowRight")?1:0)-(keys.has("KeyA")||keys.has("ArrowLeft")?1:0)+stick[0],z=(keys.has("KeyW")||keys.has("ArrowUp")?1:0)-(keys.has("KeyS")||keys.has("ArrowDown")?1:0)-stick[1];
     if(!x&&!z)return false;
     const l=Math.max(1,Math.hypot(x,z)),speed=keys.has("ShiftLeft")?5:2.7;
-    x/=l;z/=l;const dx=(Math.cos(yaw)*x+Math.sin(yaw)*z)*dt*speed,dz=(-Math.sin(yaw)*x+Math.cos(yaw)*z)*dt*speed;
+    x/=l;z/=l;const dx=(-Math.cos(yaw)*x+Math.sin(yaw)*z)*dt*speed,dz=(Math.sin(yaw)*x+Math.cos(yaw)*z)*dt*speed;
     const nx=clamp(position[0]+dx,-8.45,8.45),nz=clamp(position[2]+dz,-10.45,10.45);
     if(!blocked(nx,position[2],world.obstacles))position[0]=nx;
     if(!blocked(position[0],nz,world.obstacles))position[2]=nz;
@@ -135,12 +135,12 @@ export function createGame(canvas,{onPick,onStatus}){
   }
   function tick(t){
     if(disposed)return;const dt=Math.min(.05,(t-last)/1000||0);last=t;
-    if(!document.hidden){if(movement(dt))dirty=true;if(dirty&&t-lastDraw>=1000/cap-1){draw();dirty=false;lastDraw=t;}}
+    if(!document.hidden){if(movement(dt))dirty=true;if(dirty&&(!cap||t-lastDraw>=1000/cap-1)){draw();dirty=false;lastDraw=t;drawCount++;}if(!reportAt)reportAt=t;if(t-reportAt>=1000){measured=Math.round(drawCount*1000/(t-reportAt));drawCount=0;reportAt=t;onStatus(mode.toUpperCase()+" · "+canvas.width+"×"+canvas.height+" · "+quality.toUpperCase()+" · "+measured+" FPS (実描画)");}}else{drawCount=0;reportAt=0;}
     frame=requestAnimationFrame(tick);
   }
   function pick(cx,cy){
-    const rect=canvas.getBoundingClientRect(),c=camera(),fov=Math.tan(Math.PI/6);
-    const nx=(2*(cx-rect.left)/rect.width-1)*fov*rect.width/rect.height,ny=(1-2*(cy-rect.top)/rect.height)*fov;
+    const rect=canvas.getBoundingClientRect(),c=camera(),halfFov=Math.tan(fov*Math.PI/360);
+    const nx=(2*(cx-rect.left)/rect.width-1)*halfFov*rect.width/rect.height,ny=(1-2*(cy-rect.top)/rect.height)*halfFov;
     const dir=norm(add(c.forward,add(mul(c.right,nx),mul(c.up,ny))));
     let best=Infinity,hit=null;
     for(const b of world.boxes){const d=rayBox(c.eye,dir,b);if(d<best){best=d;hit=b.key;}}
@@ -158,7 +158,7 @@ export function createGame(canvas,{onPick,onStatus}){
     const p=pointers.get(e.pointerId);if(!p)return;
     const dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;p.travel+=Math.hypot(dx,dy);
     if(p.move)stick=[clamp((p.x-p.sx)/45,-1,1),clamp((p.y-p.sy)/45,-1,1)];
-    else{yaw-=dx*.005;pitch=clamp(pitch-dy*.005,-1.1,1.1);dirty=true;}
+    else{yaw-=dx*.005*sensitivity;pitch=clamp(pitch-dy*.005*sensitivity,-1.1,1.1);dirty=true;}
   }
   function up(e){
     const p=pointers.get(e.pointerId);if(!p)return;pointers.delete(e.pointerId);
@@ -174,11 +174,13 @@ export function createGame(canvas,{onPick,onStatus}){
   canvas.addEventListener("keydown",keydown);window.addEventListener("keyup",keyup);canvas.addEventListener("blur",clear);window.addEventListener("blur",clear);window.addEventListener("resize",resize);
   const lost=e=>{e.preventDefault();disposed=true;cancelAnimationFrame(frame);clear();onStatus("GPUコンテキストが失われました。ページを再読み込みしてください。");};
   canvas.addEventListener("webglcontextlost",lost);
+  document.addEventListener("visibilitychange",clear);
   upload();frame=requestAnimationFrame(tick);
   return {
-    update(groups,match,selected,searching){world=warehouse(groups,match,selected,searching,quality);upload();},
-    settings(s){mode=s.mode;quality=s.quality;resolution=s.resolution;cap=s.cap;dirty=true;},
+    update(groups,match,selected,searching){if(disposed)return;world=warehouse(groups,match,selected,searching,quality);upload();},
+    settings(s){mode=s.mode;quality=s.quality;resolution=s.resolution;cap=s.cap;fov=clamp(s.fov,55,100);sensitivity=clamp(s.sensitivity,.4,2);dirty=true;},
+    guide(key){const b=world.boxes.find(v=>v.key===key&&v.material===3);if(!b||disposed)return;position=[b.pos[0]+b.size[0]/2,0,b.pos[2]+b.size[2]+1.8];yaw=Math.PI;pitch=Math.atan2(b.pos[1]+b.size[1]/2-1.65,2.45);dirty=true;},
     reset(){position=[0,0,8];yaw=Math.PI;pitch=0;dirty=true;},
-    dispose(){disposed=true;cancelAnimationFrame(frame);clear();window.removeEventListener("keyup",keyup);window.removeEventListener("blur",clear);window.removeEventListener("resize",resize);gl.deleteBuffer(staticBuffer);gl.deleteBuffer(actorBuffer);gl.deleteProgram(program);}
+    dispose(){disposed=true;cancelAnimationFrame(frame);clear();window.removeEventListener("keyup",keyup);window.removeEventListener("blur",clear);window.removeEventListener("resize",resize);document.removeEventListener("visibilitychange",clear);gl.deleteBuffer(staticBuffer);gl.deleteBuffer(actorBuffer);gl.deleteProgram(program);}
   };
 }
