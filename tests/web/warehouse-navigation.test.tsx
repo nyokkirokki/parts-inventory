@@ -12,7 +12,15 @@ function mobile() {
   fireEvent.click(screen.getByRole("button", { name: "メニューを開く" }));
   return within(screen.getByRole("dialog"));
 }
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  // jsdom does not implement matchMedia; AppLayout reads the system theme.
+  vi.stubGlobal("matchMedia", vi.fn((query: string) => ({
+    matches: false, media: query, onchange: null,
+    addListener: vi.fn(), removeListener: vi.fn(),
+    addEventListener: vi.fn(), removeEventListener: vi.fn(), dispatchEvent: vi.fn(),
+  })));
+});
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 describe("warehouse beta navigation", () => {
   it("shows ordinary anchors in both menus only after an authenticated true response", async () => {
@@ -35,7 +43,7 @@ describe("warehouse beta navigation", () => {
     [200, 'not json'],
     [401, '{"enabled":true}'],
     [500, '{"enabled":true}'],
-  ])("hides both links on invalid/off response %s %s", async (status, body) => {
+  ] as const)("hides both links on invalid/off response %s %s", async (status, body) => {
     const request = vi.fn(async () => new Response(body, { status }));
     vi.stubGlobal("fetch", request);
     mount();
