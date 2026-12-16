@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>3D倉庫検索（実験）</title><link rel="stylesheet" href="/labs/warehouse-3d/lab.css"><script type="module" src="/labs/warehouse-3d/lab.js"></script></head>
+<body><header><div><small>INVENTORY LAB / READ ONLY</small><h1>3D倉庫検索</h1></div><a href="/parts">通常の在庫一覧へ戻る</a></header><main>
+<p class="notice">試験機能・閲覧専用。登録済みの保管場所とケース番号を仮想の棚に配置します。実際の倉庫の位置・寸法とは異なります。</p>
+<div class="bar"><button id="load">在庫を読み込む</button><label>倉庫内検索 <input id="query" type="search" maxlength="160" placeholder="型番・カテゴリ・ケース番号" disabled></label></div>
+<p id="status" role="status">読み込みボタンを押すまでAPIへ通信しません。</p>
+<div class="workspace"><section><h2>仮想倉庫</h2><svg id="scene" viewBox="0 0 800 500" role="img" aria-label="仮想倉庫。棚の選択はケース一覧からも可能です。"></svg>
+<div class="bar controls"><label>回転 <input id="yaw" type="range" min="-180" max="180" value="35"></label><label>俯角 <input id="pitch" type="range" min="15" max="75" value="35"></label><label>拡大 <input id="zoom" type="range" min="100" max="180" value="100"></label><button id="reset">視点リセット</button></div>
+<div class="bar"><button id="prev" disabled>前の区画</button><span id="page">1 / 1</span><button id="next" disabled>次の区画</button></div><p class="legend">青：通常　緑：検索一致　灰：不一致　橙：選択中</p></section>
+<section><h2>保管場所・ケース</h2><div id="bins"></div><div id="details" aria-live="polite">棚の箱または一覧を選択してください。</div></section></div></main></body></html>
