@@ -29,3 +29,14 @@ describe("specification column values", () => {
     expect(resolveSpecColumnValue(base,d,false)).toBeNull();
   });
 });
+
+it("recovers legacy Japanese keys without labels and rated-voltage synonyms without guessing a value",()=>{
+  const p={...base,categoryId:2,attributes:[{key:"パッケージ",value:"1608"},{key:"耐圧",value:"50V"},{key:"静電容量",value:"0.1uF"},{key:"材質",value:"セラミック"}]};
+  expect(resolveSpecColumnValue(p,def,true)?.display).toBe("1608");
+  expect(resolveSpecColumnValue(p,{...def,key:"voltage",label:"定格電圧"},true)?.display).toBe("50V");
+  expect(resolveSpecColumnValue(p,{...def,key:"capacitance",label:"静電容量"},true)?.display).toBe("0.1uF");
+  expect(resolveSpecColumnValue(p,{...def,key:"material",label:"材質"},true)?.display).toBe("セラミック");
+  expect(resolveSpecColumnValue(p,{...def,key:"supply_voltage",label:"電源電圧"},true)).toBeNull();
+  expect(resolveSpecColumnValue({...p,attributes:[{key:"package",value:"0603"}]},def,true)?.display).toBe("0603");
+  expect(resolveSpecColumnValue({...p,attributes:[{key:"パッケージ",value:"1608"},{key:"other",label:"パッケージ",value:"2012"}]},def,true)).toBeNull();
+});

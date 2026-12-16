@@ -1,7 +1,7 @@
 import type { AttributeDefinition, PartSummary } from "@shared/types";
+import { specificationMatchRank } from "@shared/specification-identity";
 
 type SpecValue = { display: string; sort: string | number | null };
-
 function text(value: unknown): string | null {
   return value == null || String(value).trim() === "" ? null : String(value);
 }
@@ -11,35 +11,33 @@ function numeric(value: unknown): number | null {
   const n = Number(raw);
   return Number.isFinite(n) ? n : null;
 }
-
-// Definition IDs are category-local. On a parent's aggregate view a child may
-// use a different ID for the same specification. Never merge arbitrary labels:
-// prefer key and label, otherwise an unambiguous exact label may bridge categories.
+function best<T>(values: T[], rank: (value:T)=>number|null): {value:T|null; ambiguous:boolean} {
+  let priority = Infinity, candidates:T[]=[];
+  for(const value of values){
+    const r=rank(value);
+    if(r===null || r>priority)continue;
+    if(r<priority){priority=r;candidates=[];}
+    candidates.push(value);
+  }
+  return {value:candidates.length===1?candidates[0]:null,ambiguous:candidates.length>1};
+}
 export function resolveSpecColumnValue(part: PartSummary, definition: AttributeDefinition, mixed: boolean): SpecValue | null {
-  const values = part.attributeValues ?? [];
-  const exact = values.find(v => v.attributeDefinitionId === definition.id);
-  const crossCategory = mixed && part.categoryId !== definition.categoryId;
-  const matches = values.filter(v => v.key === definition.key && (!crossCategory || v.label === definition.label));
-  const sameLabel = values.filter(v => v.label === definition.label);
-  const candidates = matches.length ? matches : crossCategory ? sameLabel : [];
-  if (!exact && crossCategory && candidates.length > 1) return null;
-  const typed = exact ?? (crossCategory && candidates.length === 1 ? candidates[0] : undefined);
-  if (typed) {
-    const raw = text(typed.valueText) ?? text(typed.valueNumber);
-    const display = text(typed.displayValue) ?? (raw === null ? null : raw + (typed.unit ?? ""));
-    if (display !== null) {
-      const number = numeric(typed.valueNumber) ?? numeric(raw);
-      const compatibleUnit = !crossCategory || (typed.unit ?? "") === (definition.unit ?? "");
-      return { display, sort: definition.dataType === "number" ? (compatibleUnit ? number : null) : (raw ?? display) };
+  const cross = part.categoryId !== definition.categoryId;
+  if (cross && !mixed) return null;
+  const typed = best((part.attributeValues ?? []).filter(v => text(v.displayValue)!==null || text(v.valueText)!==null || text(v.valueNumber)!==null),
+    v => v.attributeDefinitionId===definition.id ? -1 : specificationMatchRank(definition,v,cross));
+  if(typed.ambiguous)return null;
+  if(typed.value){
+    const v=typed.value, raw=text(v.valueText)??text(v.valueNumber);
+    const display=text(v.displayValue)??(raw===null?null:raw+(v.unit??""));
+    if(display!==null){
+      const compatibleUnit=!cross||(v.unit??"")===(definition.unit??"");
+      return {display,sort:definition.dataType==="number"?(compatibleUnit?(numeric(v.valueNumber)??numeric(raw)):null):(raw??display)};
     }
   }
-  // Older imported rows may still only contain the legacy attributes collection.
-  const attrs = part.attributes ?? [];
-  const keyed = attrs.filter(v => v.key === definition.key && (!crossCategory || v.label === definition.label));
-  const legacy = keyed.length ? keyed : attrs.filter(v => v.label === definition.label);
-  if (legacy.length !== 1) return null;
-  const value = legacy[0], raw = text(value.value);
-  if (raw === null) return null;
-  const compatibleUnit = !crossCategory || (value.unit ?? "") === (definition.unit ?? "");
-  return { display: raw + (value.unit ?? ""), sort: definition.dataType === "number" ? (compatibleUnit ? numeric(raw) : null) : raw };
+  const legacy=best((part.attributes??[]).filter(v=>text(v.value)!==null),v=>specificationMatchRank(definition,v,cross));
+  if(!legacy.value || legacy.ambiguous)return null;
+  const v=legacy.value, raw=text(v.value)!;
+  const compatibleUnit=!cross||(v.unit??"")===(definition.unit??"");
+  return {display:raw+(v.unit??""),sort:definition.dataType==="number"?(compatibleUnit?numeric(raw):null):raw};
 }

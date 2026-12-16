@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import type { AttributeDefinition, Category, CategoryListHeader } from "@shared/types";
 import { Loading } from "../components/ui/Loading";
 import { apiClient } from "../lib/api-client";
+import { specificationIdentity } from "@shared/specification-identity";
 
 const FIELD_OPTIONS: { value: string; label: string }[] = [
   { value: "modelNumber", label: "型番・部品名" },
@@ -52,6 +53,8 @@ const SPEC_PRESETS: { key: string; label: string; dataType: UnifiedRow["dataType
   { key: "resistance", label: "抵抗値", dataType: "number", unit: "Ω" },
   { key: "capacitance", label: "静電容量", dataType: "number", unit: "F" },
   { key: "voltage", label: "定格電圧", dataType: "number", unit: "V" },
+  { key: "rated_voltage", label: "耐圧", dataType: "number", unit: "V" },
+  { key: "material", label: "材質", dataType: "text", unit: "" },
   { key: "tolerance", label: "許容差", dataType: "number", unit: "%" },
   { key: "power_rating", label: "定格電力", dataType: "number", unit: "W" },
   { key: "pins", label: "ピン数", dataType: "number", unit: "" },
@@ -250,11 +253,16 @@ export function CategorySettingsPage() {
       }
       const preset = SPEC_PRESETS.find(item => item.key === choice);
       if (!preset) return prev;
-      const existing = prev.findIndex((row, i) => i !== index && row.rowType === "spec" &&
+      const identity = specificationIdentity(preset.key, preset.label);
+      const exact = prev.findIndex((row, i) => i !== index && row.rowType === "spec" &&
         (row._originalKey === preset.key || row.label.trim() === preset.label));
+      const equivalent = prev.map((row,i)=>({row,i})).filter(({row,i})=>i!==index && row.rowType==="spec" && identity!==null &&
+        specificationIdentity(row._originalKey,row.definitionLabel??row.label)===identity);
+      const existing = exact >= 0 ? exact : equivalent.length===1 ? equivalent[0].i : -1;
       if (existing >= 0) {
         return prev.map((row, i) => i === existing ? { ...row, isVisible: true } : row).filter((_, i) => i !== index);
       }
+      if(equivalent.length>1) return prev;
       return prev.map((row, i) => i === index ? { ...row, label: preset.label, dataType: preset.dataType, unit: preset.unit, _originalKey: preset.key } : row);
     });
   }

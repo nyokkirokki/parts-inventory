@@ -45,3 +45,15 @@ it("hides an existing spec without deleting its definition or changing its key",
   expect(apiClient.updateCategoryAttributes).not.toHaveBeenCalled();
   expect(apiClient.updateCategoryHeaders).not.toHaveBeenCalled();
 });
+
+it("offers withstand voltage and material and reuses the existing rated voltage definition",async()=>{
+  vi.mocked(apiClient.listCategoryAttributes).mockResolvedValue([{id:9,categoryId:1,key:"voltage",label:"定格電圧",dataType:"text",isSearchable:true,sortOrder:0,createdAt:"",updatedAt:""}]);
+  mount();
+  await screen.findByDisplayValue("定格電圧");
+  fireEvent.click(screen.getByRole("button",{name:/仕様項目を追加/}));
+  expect(screen.getByRole("option",{name:"耐圧"})).toBeTruthy();
+  expect(screen.getByRole("option",{name:"材質"})).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("仕様項目を選択"),{target:{value:"rated_voltage"}});
+  expect(screen.getAllByDisplayValue("定格電圧")).toHaveLength(1);
+  expect(screen.queryByLabelText("仕様項目を選択")).toBeNull();
+});
