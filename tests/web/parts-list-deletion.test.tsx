@@ -67,3 +67,27 @@ describe("parts list deletion", () => {
     expect(screen.getAllByRole("button", { name: /^削除$/ }).length).toBeGreaterThan(0);
   });
 });
+
+it("shows parent / child in both desktop and mobile part rows", async () => {
+  vi.mocked(apiClient.listParts).mockResolvedValue({ items: [{ ...part(1), categoryId: 2, categoryName: "DCDCコンバータ", categoryParentName: "IC" }], total: 1, page: 1, pageSize: 50 });
+  mount("/parts");
+  await waitFor(() => expect(screen.getAllByText("IC / DCDCコンバータ").length).toBeGreaterThanOrEqual(2));
+  expect(screen.getAllByTitle("IC / DCDCコンバータ")).toHaveLength(2);
+});
+
+it("uses the existing category filter when selecting from the sidebar", async () => {
+  vi.mocked(apiClient.listCategories).mockResolvedValue([
+    { id: 1, name: "IC", slug: "ic", sortOrder: 0, createdAt: "", updatedAt: "" },
+    { id: 2, parentId: 1, name: "DCDCコンバータ", slug: "dcdc", sortOrder: 0, createdAt: "", updatedAt: "" },
+  ]);
+  vi.mocked(apiClient.listParts).mockResolvedValue({ items: [part(1)], total: 100, page: 2, pageSize: 50 });
+  mount("/parts?page=2&categoryId=1&q=test");
+  const child = await screen.findByRole("button", { name: "DCDCコンバータ" });
+  fireEvent.click(child);
+  await waitFor(() => {
+    const params = new URLSearchParams(screen.getByTestId("location").textContent ?? "");
+    expect(params.get("categoryId")).toBe("2");
+    expect(params.get("page")).toBeNull();
+    expect(params.get("q")).toBe("test");
+  });
+});

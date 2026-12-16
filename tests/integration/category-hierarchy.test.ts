@@ -20,7 +20,11 @@ describe("category hierarchy and part deletion", () => {
     const part = await client.request("/api/parts", { method: "POST", body: JSON.stringify({ categoryId: childId, modelNumber: "HIER-1", name: "Test part", stockQuantity: 3 }) });
     expect(part.response.status).toBe(201);
     const id = part.body.data.id;
+    expect(part.body.data).toMatchObject({ categoryId: childId, categoryName: "Hierarchy child", categoryParentName: "Hierarchy parent" });
+    const detail = await client.request(`/api/parts/${id}`);
+    expect(detail.body.data).toMatchObject({ categoryId: childId, categoryName: "Hierarchy child", categoryParentName: "Hierarchy parent" });
     const list = await client.request(`/api/parts?categoryId=${parentId}`);
+    expect(list.body.data.find((item: { id: number }) => item.id === id)).toMatchObject({ categoryName: "Hierarchy child", categoryParentName: "Hierarchy parent" });
     expect(list.body.data.map((item: { id: number }) => item.id)).toContain(id);
     const categories = await client.request("/api/categories");
     expect(categories.body.data.find((item: { id: number }) => item.id === parentId).partCount).toBe(1);
@@ -122,4 +126,48 @@ it("rejects ambiguous import category names and accepts an explicit slug", async
   expect((await insert("slug:second")).body.data.created).toBe(1);
   expect((await client.request("/api/parts?categoryId=" + a.body.data.id)).body.data).toHaveLength(0);
   expect((await client.request("/api/parts?categoryId=" + b.body.data.id)).body.data).toHaveLength(1);
+});
+
+it("returns null for root categories and reflects parent renames in child part paths", async () => {
+  const client = createTestClient();
+  const parent = (await client.request("/api/categories", { method: "POST", body: JSON.stringify({ name: "ZZ parent" }) })).body.data;
+  const child = (await client.request("/api/categories", { method: "POST", body: JSON.stringify({ name: "AA child", parentId: parent.id }) })).body.data;
+  const root = (await client.request("/api/categories", { method: "POST", body: JSON.stringify({ name: "MM root" }) })).body.data;
+  const rootPart = (await client.request("/api/parts", { method: "POST", body: JSON.stringify({ categoryId: root.id, modelNumber: "PATH-ROOT", name: "Root", stockQuantity: 1 }) })).body.data;
+  const childPart = (await client.request("/api/parts", { method: "POST", body: JSON.stringify({ categoryId: child.id, modelNumber: "PATH-CHILD", name: "Child", stockQuantity: 1 }) })).body.data;
+  expect(rootPart.categoryParentName).toBeNull();
+  const sorted = await client.request("/api/parts?sort=categoryName&direction=asc");
+  const matching = sorted.body.data.filter((row: { id: number }) => [rootPart.id, childPart.id].includes(row.id));
+  expect(matching.map((row: { id: number }) => row.id)).toEqual([rootPart.id, childPart.id]);
+  expect((await client.request(`/api/categories/${parent.id}`, { method: "PUT", body: JSON.stringify({ name: "Renamed parent" }) })).response.status).toBe(200);
+  expect((await client.request(`/api/parts/${childPart.id}`)).body.data).toMatchObject({ categoryParentName: "Renamed parent", categoryName: "AA child" });
+});
+
+it("matches the live category path in list, totals, analytics and keyword-filtered export", async () => {
+  const client = createTestClient();
+  const parent = (await client.request("/api/categories", { method: "POST", body: JSON.stringify({ name: "Unique Path Parent" }) })).body.data;
+  const child = (await client.request("/api/categories", { method: "POST", body: JSON.stringify({ name: "Path Child", parentId: parent.id }) })).body.data;
+  const other = (await client.request("/api/categories", { method: "POST", body: JSON.stringify({ name: "Unrelated Root" }) })).body.data;
+  const makePart = async (categoryId: number, modelNumber: string) => (await client.request("/api/parts", { method: "POST", body: JSON.stringify({ categoryId, modelNumber, name: modelNumber, stockQuantity: 1 }) })).body.data;
+  const direct = await makePart(parent.id, "PATH-DIRECT");
+  const nested = await makePart(child.id, "PATH-NESTED");
+  await makePart(other.id, "PATH-OTHER");
+  const ids = [direct.id, nested.id].sort((a, b) => a - b);
+  const q = encodeURIComponent("Unique Path Parent");
+  const list = await client.request(`/api/parts?q=${q}`);
+  expect(list.response.status).toBe(200);
+  expect(list.body.total).toBe(2);
+  expect(list.body.data.map((row: { id: number }) => row.id).sort((a: number, b: number) => a - b)).toEqual(ids);
+  expect((await client.request(`/api/parts/stats?q=${q}`)).body.data.count).toBe(2);
+  expect((await client.request(`/api/parts/analytics?q=${q}`)).body.data.totals.count).toBe(2);
+  const exported = await client.request(`/api/export/parts?format=json&mode=raw&q=${q}`);
+  expect(exported.response.status).toBe(200);
+  expect(exported.body.parts.map((row: { id: number }) => row.id).sort((a: number, b: number) => a - b)).toEqual(ids);
+  const fullPath = encodeURIComponent("Unique Path Parent / Path Child");
+  const full = await client.request(`/api/parts?q=${fullPath}`);
+  expect(full.body.data.map((row: { id: number }) => row.id)).toEqual([nested.id]);
+  expect((await client.request(`/api/categories/${parent.id}`, { method: "PUT", body: JSON.stringify({ name: "Renamed Unique Parent" }) })).response.status).toBe(200);
+  const renamed = await client.request(`/api/parts?q=${encodeURIComponent("Renamed Unique Parent / Path Child")}`);
+  expect(renamed.body.data.map((row: { id: number }) => row.id)).toEqual([nested.id]);
+  expect((await client.request(`/api/parts?q=${fullPath}`)).body.total).toBe(0);
 });

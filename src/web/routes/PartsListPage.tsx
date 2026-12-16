@@ -2,10 +2,11 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type DragE
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import type { Category, CategoryListHeader, PartStatus, PartSummary, Tag } from "@shared/types";
 import { PartsSearchInput } from "../components/parts/PartsSearchInput";
+import { CategorySidebar } from "../components/parts/CategorySidebar";
 import { Skeleton } from "../components/ui/Skeleton";
 import { apiClient, type BulkUpdatePartsInput } from "../lib/api-client";
 import { getColumnOrderScope, getStoredColumnOrder, getStoredHiddenColumns, hasStoredHiddenColumns, removeStoredColumnOrder, setStoredColumnOrder, setStoredHiddenColumns } from "../lib/column-order-storage";
-import { formatDate, formatPrice } from "../lib/format";
+import { formatCategoryPath, formatDate, formatPrice } from "../lib/format";
 import { clampPartsPage, clearMixedCategorySpecFilters, clearSearchParamValues, toggleSearchParamValue } from "../lib/url-filters";
 
 type SortDirection = "asc" | "desc";
@@ -496,10 +497,10 @@ export function PartsListPage() {
             onClick={(e) => { e.stopPropagation(); sortByKey("categoryName"); }}
             title="カテゴリで並び替え"
           >
-            {part.categoryName}
+            <span className="block whitespace-normal [overflow-wrap:anywhere]" title={formatCategoryPath(part)}>{formatCategoryPath(part)}</span>
           </button>
         ),
-        sortValue: (part) => part.categoryName,
+        sortValue: (part) => formatCategoryPath(part),
       },
       {
         key: "status",
@@ -930,7 +931,8 @@ export function PartsListPage() {
   }
 
   return (
-    <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_300px]">
+    <div className="grid min-w-0 items-start gap-3 lg:grid-cols-[200px_minmax(0,1fr)] 2xl:grid-cols-[200px_minmax(0,1fr)_280px]">
+      <CategorySidebar categories={categories} selectedId={selectedCategoryId} onSelect={(id) => updateFilter("categoryId", id)} isLoading={isLoading} />
       <section className="min-w-0 panel-card">
         <div className="border-b border-slate-200 px-3 py-2">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -1222,7 +1224,7 @@ export function PartsListPage() {
                         <button className="toolbar-icon !size-6" onClick={() => setExpandedId(expandedId === part.id ? null : part.id)}>{expandedId === part.id ? "−" : "+"}</button>
                       </td>
                       {visibleColumns.map((column) => (
-                        <td key={column.key} className="overflow-hidden text-ellipsis whitespace-nowrap" onClick={column.key === "actions" ? (event) => event.stopPropagation() : undefined}>{column.render(part)}</td>
+                        <td key={column.key} className={column.key === "categoryName" ? "whitespace-normal [overflow-wrap:anywhere]" : "overflow-hidden text-ellipsis whitespace-nowrap"} onClick={column.key === "actions" ? (event) => event.stopPropagation() : undefined}>{column.render(part)}</td>
                       ))}
                     </tr>
                     {expandedId === part.id && (
@@ -1252,7 +1254,7 @@ export function PartsListPage() {
                 <div className="flex min-w-0 items-start justify-between gap-2 pl-7">
                   <div className="min-w-0 flex-1">
                     <Link className="mobile-part-title block text-base font-semibold text-app-link" to={`/parts/${part.id}`} onClick={(event) => event.stopPropagation()}>{part.modelNumber}</Link>
-                    <p className="mobile-part-meta mt-1 text-xs text-slate-500">{part.categoryName}</p>
+                    <p className="mobile-part-meta mt-1 text-xs text-slate-500 [overflow-wrap:anywhere]" title={formatCategoryPath(part)}>{formatCategoryPath(part)}</p>
                   </div>
                   {isLowStock(part) && <span className="badge shrink-0 bg-app-soft text-app-danger">低在庫</span>}
                 </div>
@@ -1309,7 +1311,7 @@ export function PartsListPage() {
         )}
       </section>
 
-      <aside className="grid content-start gap-2">
+      <aside className="grid min-w-0 content-start gap-2 lg:col-start-2 2xl:col-start-3">
         <section className="panel-card p-3">
           <h2 className="mb-2 text-sm font-semibold">最近の変更</h2>
           <div className="grid gap-2 text-xs">

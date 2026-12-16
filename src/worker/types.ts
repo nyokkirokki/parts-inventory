@@ -65,6 +65,7 @@ export type DbPartRow = {
   id: number;
   category_id: number;
   category_name: string;
+  category_parent_name?: string | null;
   category_slug: string;
   model_number: string;
   name: string;

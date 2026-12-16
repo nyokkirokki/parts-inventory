@@ -39,3 +39,10 @@ it("ignores a late response from the previous route", async () => {
   finish(part(1));
   await waitFor(() => expect(screen.queryByRole("heading", {name:"Part-1"})).toBeNull());
 });
+
+it("shows the parent / child category path while keeping the child link", async () => {
+  vi.mocked(apiClient.getPart).mockResolvedValue({ ...part(1), categoryId: 2, categoryName: "DCDCコンバータ", categoryParentName: "IC" });
+  render(<MemoryRouter initialEntries={["/parts/1"]}><Routes><Route path="/parts/:id" element={<PartDetailPage />} /></Routes></MemoryRouter>);
+  const link = await screen.findByRole("link", { name: "IC / DCDCコンバータ" });
+  expect(link.getAttribute("href")).toBe("/parts?categoryId=2");
+});
