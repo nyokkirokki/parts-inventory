@@ -3,9 +3,6 @@ main = "src/worker/index.ts"
 compatibility_date = "2026-06-03"
 compatibility_flags = ["nodejs_compat"]
 
-[vars]
-WAREHOUSE_3D_ENABLED = "true"
-
 [assets]
 directory = "./dist/client"
 binding = "ASSETS"

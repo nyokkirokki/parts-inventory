@@ -16,7 +16,7 @@ import { projectsRoutes } from "./features/projects/projects.routes";
 import { statusesRoutes } from "./features/statuses/statuses.routes";
 import { tagsRoutes } from "./features/tags/tags.routes";
 import type { Env } from "./types";
-import { isWarehouseEnabled, isWarehouseLabPath } from "./features/experiments/warehouse-flag";
+import { isRetiredAssetPath } from "./middleware/retired-paths";
 
 export const app = new Hono<Env>();
 
@@ -46,11 +46,6 @@ app.get("/api/health", (c) =>
   }),
 );
 
-// Authenticated, read-only visibility hint. Asset authorization remains independent.
-app.get("/api/experiments/warehouse-3d", (c) =>
-  c.json({ enabled: isWarehouseEnabled(c.env.WAREHOUSE_3D_ENABLED) }),
-);
-
 app.route("/api/parts", partsRoutes);
 app.route("/api/categories", categoriesRoutes);
 app.route("/api/bug-reports", bugReportsRoutes);
@@ -65,16 +60,15 @@ app.notFound(async (c) => {
   if (c.req.path === "/api" || c.req.path.startsWith("/api/")) {
     return c.json({ error: { code: "NOT_FOUND", message: "Route not found." } }, 404);
   }
-  // Experiment kill switch: apply after authentication, before static assets or SPA fallback.
-  const warehouseLab = isWarehouseLabPath(new URL(c.req.url).pathname);
-  if (warehouseLab && !isWarehouseEnabled(c.env.WAREHOUSE_3D_ENABLED)) {
+  // Retired assets must never resolve to stale bundles or the SPA shell.
+  if (isRetiredAssetPath(new URL(c.req.url).pathname)) {
     return c.json({ error: { code: "NOT_FOUND", message: "Route not found." } }, 404);
   }
   if (c.env.ASSETS) {
     let asset = await c.env.ASSETS.fetch(c.req.raw);
     // SPA deep links must fall back *after* Basic auth and CSRF middleware.
     // Static assets or API misses must never be rewritten to index.html.
-    if (!warehouseLab && asset.status === 404 && c.req.method === "GET" &&
+    if (asset.status === 404 && c.req.method === "GET" &&
         c.req.header("accept")?.includes("text/html")) {
       asset = await c.env.ASSETS.fetch(new Request(new URL("/index.html", c.req.url), {
         method: "GET",
