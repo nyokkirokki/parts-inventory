@@ -1,5 +1,5 @@
 # 独立3D倉庫検索
-- 認証済みの同一サイトで /labs/warehouse-3d/index.html を直接開く。通常メニューやReactルートへの登録なし。
+- 認証済みの同一サイトで /labs/warehouse-3d/index.html を直接開く。Flag有効時のみ通常メニューの「3D倉庫（β）」から通常のアンカーリンクで遷移する。Reactルートへの登録なし。
 - Vite public/ の静的アセットとして配信する。既存のWorker認証・CSPを通る。Workerの配信入口と型定義にのみFeature Flagを追加し、通常のReact・DB・API・依存関係・Wrangler設定は変更しない。
 - 手動読み込みで既存GET /api/partsのみ、200件×最大5ページ。メモ・価格等は保持せず、実験用データのみメモリに保存。外部送信・書き込み・ポーリングなし。20秒で中断。取得済み最大1000件の範囲を検索。
 - 保管場所・ケースから仮想棚を作る。実測座標なし。区画ごとに最大18ケース。回転・俯角・拡大、検索一致のハイライト、箱選択、通常詳細へのリンク。
@@ -18,3 +18,8 @@
 - Cloudflare Dashboardの対象Worker → Settings → Variables and Secretsで設定。各環境で個別に設定し、変更を反映する。Wrangler設定に固定値は追加していない。例えばsecretとして管理する場合は対象Worker・環境を確認したうえで `pnpm exec wrangler secret put WAREHOUSE_3D_ENABLED` にtrueを入力する。停止時はfalseに更新する。通常のDB migrationを実行する必要はない。
 - OFFは新規アクセス・再読み込み・アセット取得を拒否する。すでにロードしたタブのJSやメモリ上のデータを遠隔消去する仕組みではなく、既存のGET APIやBasic認証自体は変更しない。停止時は開いている実験タブを閉じてもらう。
 - `run_worker_first = true` を維持し、実機プレビューでOFF/ON/未認証・各アセット・通常在庫画面の動作を確認する。回帰テストは `tests/integration/warehouse-flag.test.ts`。
+
+## ナビゲーション
+- 認証済み GET `/api/experiments/warehouse-3d` は `{ enabled: boolean }` のみ返す。アセットの認可と同じ厳密なFlag判定を使用し、no-storeを維持する。
+- AppLayoutで1回だけ非同期に取得し、3秒で中断。失敗・未取得・不正値では非表示。3D本体をimportしない。既存画面の表示を待たせない。
+- Flag変更後、既に開いている通常画面では再読み込みまでリンクが残る場合があるが、OFF時のアセット配信拒否は独立して有効。撤去時はナビゲーションPRを先にRevertするか、AppLayoutの接点・visibilityモジュール・status API・関連テストを削除する。

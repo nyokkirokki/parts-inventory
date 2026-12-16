@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { LogoutButton } from "./LogoutButton";
+import { useWarehouseVisibility, WAREHOUSE_LAB_URL } from "../../experiments/warehouse-navigation/visibility";
 import { THEME_PALETTES, applyMode, applyPalette, getStoredMode, getStoredPalette, type ThemeMode, type ThemePalette } from "../../lib/theme";
 
 const navItems = [
@@ -23,6 +24,7 @@ const settingsItems = [
 export function AppLayout({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const warehouseVisible = useWarehouseVisibility();
 
   function isNavActive(to: string) {
     const [path, query = ""] = to.split("?");
@@ -91,6 +93,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                   {item.label}
                 </Link>
               ))}
+              {warehouseVisible && <a href={WAREHOUSE_LAB_URL} className="whitespace-nowrap rounded px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100">3D倉庫（β）</a>}
             </nav>
           </div>
           <div className="flex shrink-0 items-center gap-1 text-slate-500">
@@ -173,6 +176,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                   {item.label}
                 </Link>
               ))}
+            {warehouseVisible && <a href={WAREHOUSE_LAB_URL} onClick={() => setIsMenuOpen(false)} className="rounded px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100">3D倉庫（β）</a>}
             <button
               type="button"
               className="flex items-center justify-between rounded px-3 py-2 text-left text-sm font-medium text-slate-700 hover:bg-slate-100"

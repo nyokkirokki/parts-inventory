@@ -16,7 +16,7 @@ import { projectsRoutes } from "./features/projects/projects.routes";
 import { statusesRoutes } from "./features/statuses/statuses.routes";
 import { tagsRoutes } from "./features/tags/tags.routes";
 import type { Env } from "./types";
-import { isWarehouseLabPath } from "./features/experiments/warehouse-flag";
+import { isWarehouseEnabled, isWarehouseLabPath } from "./features/experiments/warehouse-flag";
 
 export const app = new Hono<Env>();
 
@@ -46,6 +46,11 @@ app.get("/api/health", (c) =>
   }),
 );
 
+// Authenticated, read-only visibility hint. Asset authorization remains independent.
+app.get("/api/experiments/warehouse-3d", (c) =>
+  c.json({ enabled: isWarehouseEnabled(c.env.WAREHOUSE_3D_ENABLED) }),
+);
+
 app.route("/api/parts", partsRoutes);
 app.route("/api/categories", categoriesRoutes);
 app.route("/api/bug-reports", bugReportsRoutes);
@@ -62,7 +67,7 @@ app.notFound(async (c) => {
   }
   // Experiment kill switch: apply after authentication, before static assets or SPA fallback.
   const warehouseLab = isWarehouseLabPath(new URL(c.req.url).pathname);
-  if (warehouseLab && c.env.WAREHOUSE_3D_ENABLED !== "true") {
+  if (warehouseLab && !isWarehouseEnabled(c.env.WAREHOUSE_3D_ENABLED)) {
     return c.json({ error: { code: "NOT_FOUND", message: "Route not found." } }, 404);
   }
   if (c.env.ASSETS) {
