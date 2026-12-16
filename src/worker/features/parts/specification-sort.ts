@@ -1,4 +1,25 @@
 import type { PartListFilters } from "./parts.repository";
+import { SPEC_IDENTITIES } from "@shared/specification-identity";
+
+// Expressions are generated only from constant vocabulary and fixed column
+// names; request values remain bound parameters.
+const quote = (s:string) => "'" + s.replaceAll("'","''") + "'";
+const token = (s:string) => "lower(trim(coalesce("+s+",'')))";
+function identity(key:string,label:string):string {
+  const k=token(key), l=token(label);
+  const terms=(a:readonly string[])=>"("+a.map(quote).join(",")+")";
+  const entries=Object.entries(SPEC_IDENTITIES);
+  return "(CASE "+entries.map(([id,a])=>{
+    const set=terms(a), other=terms(entries.filter(([name])=>name!==id).flatMap(([,v])=>[...v]));
+    return "WHEN (("+k+" IN "+set+" AND ("+l+"='' OR "+l+" IN "+set+" OR "+l+"="+k+")) OR ("+l+" IN "+set+" AND "+k+" NOT IN "+other+")) THEN "+quote(id);
+  }).join(" ")+" END)";
+}
+function rank(key:string,label:string):string{
+  const equalKey=key+"=t.key AND (p.category_id=t.category_id OR "+token(label)+"='' OR "+label+"=t.label)";
+  const sameIdentity=identity(key,label)+"="+identity("t.key","t.label");
+  const sameLabel=label+"=t.label OR ("+token(label)+"='' AND "+key+"=t.label)";
+  return "(CASE WHEN "+equalKey+" THEN 0 WHEN "+sameIdentity+" THEN 1 WHEN "+sameLabel+" THEN 2 END)";
+}
 
 export function specificationSort(filters: PartListFilters): { prefix: string; join: string; order: string; params: (string | number)[] } | null {
   const sort = filters.sort ?? "";
@@ -16,20 +37,20 @@ export function specificationSort(filters: PartListFilters): { prefix: string; j
       p.category_id<>t.category_id AS cross_category,
       COALESCE(NULLIF(trim(v.value_text),''), CAST(v.value_number AS TEXT), NULLIF(trim(v.display_value),'')) AS raw,
       v.value_number AS number_value,
-      CASE WHEN v.attribute_definition_id=t.id THEN 0 WHEN a.key=t.key THEN 1 ELSE 2 END AS priority
+      CASE WHEN v.attribute_definition_id=t.id THEN 0 ELSE 1+${rank("a.key","a.label")} END AS priority
     FROM part_attribute_values v JOIN attribute_definitions a ON a.id=v.attribute_definition_id
     JOIN parts p ON p.id=v.part_id JOIN categories c ON c.id=p.category_id CROSS JOIN target t
     WHERE (p.category_id=t.category_id OR c.parent_id=t.category_id)
       AND a.category_id=p.category_id
-      AND (v.attribute_definition_id=t.id OR (p.category_id<>t.category_id AND a.label=t.label))
+      AND (v.attribute_definition_id=t.id OR ${rank("a.key","a.label")} IS NOT NULL)
       AND (NULLIF(trim(v.display_value),'') IS NOT NULL OR NULLIF(trim(v.value_text),'') IS NOT NULL OR v.value_number IS NOT NULL)
     UNION ALL
     SELECT a.part_id, t.data_type, t.unit, a.unit, p.category_id<>t.category_id,
       NULLIF(trim(a.value),''), NULL,
-      CASE WHEN a.key=t.key AND (p.category_id=t.category_id OR a.label=t.label) THEN 3 ELSE 4 END
+      4+${rank("a.key","a.label")}
     FROM part_attributes a JOIN parts p ON p.id=a.part_id JOIN categories c ON c.id=p.category_id CROSS JOIN target t
     WHERE (p.category_id=t.category_id OR c.parent_id=t.category_id)
-      AND ((a.key=t.key AND (p.category_id=t.category_id OR a.label=t.label)) OR a.label=t.label)
+      AND ${rank("a.key","a.label")} IS NOT NULL
       AND NULLIF(trim(a.value),'') IS NOT NULL
   ), ranked AS (
     SELECT *, DENSE_RANK() OVER(PARTITION BY part_id ORDER BY priority) AS rank,
