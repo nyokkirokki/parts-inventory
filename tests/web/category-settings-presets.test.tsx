@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { CategorySettingsPage } from "../../src/web/routes/CategorySettingsPage";
 import { apiClient } from "../../src/web/lib/api-client";
-vi.mock("../../src/web/lib/api-client",()=>({apiClient:{listCategories:vi.fn(),listCategoryAttributes:vi.fn(),listCategoryHeaders:vi.fn(),updateCategoryAttributes:vi.fn(),updateCategoryHeaders:vi.fn()}}));
+vi.mock("../../src/web/lib/api-client",()=>({apiClient:{listCategories:vi.fn(),listCategoryAttributes:vi.fn(),listCategoryHeaders:vi.fn(),updateCategoryAttributes:vi.fn(),updateCategoryHeaders:vi.fn(),updateCategoryConfiguration:vi.fn()}}));
 afterEach(()=>{cleanup();vi.resetAllMocks();});
 function mount(){
   vi.mocked(apiClient.listCategories).mockResolvedValue([{id:1,name:"抵抗",slug:"r",sortOrder:0,createdAt:"",updatedAt:""}]);
@@ -28,4 +28,20 @@ it("reuses a hidden existing specification instead of duplicating it",async()=>{
   await waitFor(()=>expect(screen.queryByLabelText("仕様項目を選択")).toBeNull());
   expect(screen.getAllByDisplayValue("パッケージ")).toHaveLength(1);
   expect((screen.getByRole("checkbox",{name:"一覧に表示"}) as HTMLInputElement).checked).toBe(true);
+});
+
+it("hides an existing spec without deleting its definition or changing its key",async()=>{
+  const definition={id:8,categoryId:1,key:"old-package",label:"パッケージ",dataType:"text" as const,isSearchable:true,sortOrder:0,createdAt:"",updatedAt:""};
+  vi.mocked(apiClient.listCategoryAttributes).mockResolvedValue([definition]);
+  mount();
+  vi.mocked(apiClient.updateCategoryConfiguration).mockResolvedValue({ok:true});
+  await screen.findByDisplayValue("パッケージ");
+  fireEvent.click(screen.getByRole("button",{name:"一覧から外す"}));
+  fireEvent.click(screen.getByRole("button",{name:"変更を保存"}));
+  await waitFor(()=>expect(apiClient.updateCategoryConfiguration).toHaveBeenCalledWith(1,expect.objectContaining({
+    attributes:[expect.objectContaining({id:8,key:"old-package"})],
+    headers:[expect.objectContaining({attributeIndex:0,isVisible:false})],
+  })));
+  expect(apiClient.updateCategoryAttributes).not.toHaveBeenCalled();
+  expect(apiClient.updateCategoryHeaders).not.toHaveBeenCalled();
 });

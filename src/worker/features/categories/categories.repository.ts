@@ -2,7 +2,7 @@ import type { AttributeDefinition, Category, CategoryListHeader } from "@shared/
 import { AppError } from "../../middleware/error-handler";
 import type { DbAttributeDefinitionRow, DbCategoryListHeaderRow, DbCategoryRow } from "../../types";
 import { mapAttributeDefinition, mapCategory, mapCategoryListHeader, slugify } from "../../utils";
-import type { AttributeDefinitionInput, CategoryListHeaderInput, CategoryWriteInput } from "./categories.schemas";
+import type { AttributeDefinitionInput, CategoryConfigurationInput, CategoryListHeaderInput, CategoryWriteInput } from "./categories.schemas";
 
 export class CategoriesRepository {
   constructor(private readonly db: D1Database) {}
@@ -150,7 +150,7 @@ export class CategoriesRepository {
   }
 
 
-  async updateAttributeDefinitions(categoryId: number, inputs: AttributeDefinitionInput[]): Promise<void> {
+  private async attributeStatements(categoryId: number, inputs: AttributeDefinitionInput[]): Promise<D1PreparedStatement[]> {
     if (!(await this.findById(categoryId))) {
       throw new AppError("CATEGORY_NOT_FOUND", "Category not found.", 404);
     }
@@ -232,18 +232,80 @@ export class CategoriesRepository {
       ).bind(categoryId),
       this.db.prepare("DELETE FROM attribute_change_guards WHERE category_id=?").bind(categoryId),
     ];
+    return statements;
+  }
+
+  private async commitAttributeChanges(statements: D1PreparedStatement[]): Promise<void> {
     try {
       await this.db.batch(statements);
     } catch (error) {
       if (/attribute_guard_valid|attribute_change_guards|CHECK constraint failed.*valid/i.test(String(error))) {
         throw new AppError(
           "ATTRIBUTE_IN_USE",
-          "Cannot delete, rename, or change the type of an attribute currently used by parts or list headers.",
+          "部品や一覧で使用中の仕様項目は削除・キー変更・データ型変更できません。一覧から外す場合は非表示にしてください。",
           409,
         );
       }
       throw error;
     }
+  }
+
+  async updateAttributeDefinitions(categoryId: number, inputs: AttributeDefinitionInput[]): Promise<void> {
+    await this.commitAttributeChanges(await this.attributeStatements(categoryId, inputs));
+  }
+
+  // Definitions and headers are one D1 transaction. New headers resolve their
+  // attribute by category-local key inside the batch, never by display label.
+  async updateConfiguration(categoryId: number, input: CategoryConfigurationInput): Promise<void> {
+    const attributes = input.attributes;
+    const existing = await this.listAttributeDefinitions(categoryId);
+    const existingIds = new Set(existing.map(a => a.id));
+    const existingByKey = new Map(existing.map(a => [a.key, a.id]));
+    // A display-settings save must never delete existing definitions.
+    if (existing.some(a => !attributes.some(v => v.id === a.id))) {
+      throw new AppError("ATTRIBUTE_IN_USE", "既存の仕様項目は削除せず、一覧を非表示にしてください。", 409);
+    }
+    const keys = new Set<string>();
+    for (const a of attributes) {
+      if (a.id !== undefined) {
+        const old = existing.find(v => v.id === a.id);
+        if (!old || (a.key && a.key !== old.key)) throw new AppError("INVALID_ATTRIBUTE_ID", "仕様項目の参照が不正です。", 400);
+        a.key = old.key;
+      } else {
+        const base = a.key || slugify(a.label);
+        let key = base, suffix = 2;
+        while (keys.has(key) || existingByKey.has(key)) key = base + "-" + suffix++;
+        a.key = key;
+      }
+      if (!a.key || keys.has(a.key)) throw new AppError("DUPLICATE_ATTRIBUTE_KEY", "仕様項目が重複しています。", 400);
+      keys.add(a.key);
+    }
+    if (attributes.some(a => a.id !== undefined && !existingIds.has(a.id))) throw new AppError("INVALID_ATTRIBUTE_ID", "仕様項目の参照が不正です。", 400);
+    const headers = input.headers;
+    const oldHeaders = await this.listHeaders(categoryId);
+    const headerIds = new Set(oldHeaders.map(h => h.id));
+    const ids = headers.flatMap(h => h.id === undefined ? [] : [h.id]);
+    if (new Set(ids).size !== ids.length || ids.some(id => !headerIds.has(id))) throw new AppError("INVALID_HEADER_ID", "一覧表示列の参照が不正です。", 400);
+    const targets = new Set<string>();
+    for (const h of headers) {
+      const key = h.attributeIndex === undefined ? null : attributes[h.attributeIndex]?.key;
+      if (h.attributeIndex !== undefined && !key) throw new AppError("INVALID_ATTRIBUTE_ID", "仕様項目の参照が不正です。", 400);
+      const target = h.fieldKey ? "field:" + h.fieldKey : "attribute:" + key;
+      if (targets.has(target)) throw new AppError("DUPLICATE_HEADER", "同じ一覧表示列を複数登録できません。", 400);
+      targets.add(target);
+    }
+    const statements = await this.attributeStatements(categoryId, attributes);
+    statements.push(this.db.prepare("DELETE FROM category_list_headers WHERE category_id=? AND id NOT IN (SELECT CAST(value AS INTEGER) FROM json_each(?))").bind(categoryId, JSON.stringify(ids)));
+    for (const h of headers) {
+      const key = h.attributeIndex === undefined ? null : attributes[h.attributeIndex].key!;
+      const values = [categoryId, key, h.fieldKey ?? null, h.label, h.sortOrder, h.isVisible ? 1 : 0] as const;
+      if (h.id !== undefined) {
+        statements.push(this.db.prepare("UPDATE category_list_headers SET attribute_definition_id=(SELECT id FROM attribute_definitions WHERE category_id=? AND key=?), field_key=?, label=?, sort_order=?, is_visible=?, updated_at=datetime('now') WHERE id=? AND category_id=?").bind(...values,h.id,categoryId));
+      } else {
+        statements.push(this.db.prepare("INSERT INTO category_list_headers (category_id,attribute_definition_id,field_key,label,sort_order,is_visible) VALUES (?,(SELECT id FROM attribute_definitions WHERE category_id=? AND key=?),?,?,?,?)").bind(categoryId,...values));
+      }
+    }
+    await this.commitAttributeChanges(statements);
   }
 
   async listHeaders(categoryId: number): Promise<CategoryListHeader[]> {
@@ -270,6 +332,16 @@ export class CategoriesRepository {
   }
 
   async updateHeaders(categoryId: number, inputs: CategoryListHeaderInput[]): Promise<void> {
+    const definitions = new Set((await this.listAttributeDefinitions(categoryId)).map(a => a.id));
+    const currentIds = new Set((await this.listHeaders(categoryId)).map(h => h.id));
+    const seenIds = new Set<number>();
+    for (const h of inputs) {
+      if (h.id !== undefined && (!currentIds.has(h.id) || seenIds.has(h.id))) throw new AppError("INVALID_HEADER_ID", "一覧表示列の参照が不正です。", 400);
+      if (h.id !== undefined) seenIds.add(h.id);
+      if (Boolean(h.fieldKey) === (h.attributeDefinitionId != null) || (h.attributeDefinitionId != null && !definitions.has(h.attributeDefinitionId))) {
+        throw new AppError("INVALID_HEADER_REFERENCE", "基本列または同じカテゴリの仕様項目を1つ指定してください。", 400);
+      }
+    }
     const statements: D1PreparedStatement[] = [];
 
     // Delete headers that are not in the input list

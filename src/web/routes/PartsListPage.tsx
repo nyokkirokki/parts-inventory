@@ -292,7 +292,7 @@ export function PartsListPage() {
   const columnOrderScope = useMemo(() => getColumnOrderScope(selectedCategoryId), [selectedCategoryId]);
   const [columnOrder, setColumnOrder] = useState<ColumnKey[]>(() => dedupeKeys(getStoredColumnOrder(columnOrderScope) ?? []));
   const [hiddenColumns, setHiddenColumns] = useState<ColumnKey[]>(() =>
-    hasStoredHiddenColumns(columnOrderScope) ? getStoredHiddenColumns(columnOrderScope) : DEFAULT_HIDDEN_COLUMNS,
+    hasStoredHiddenColumns(columnOrderScope) ? getStoredHiddenColumns(columnOrderScope) : selectedCategoryId ? [] : DEFAULT_HIDDEN_COLUMNS,
   );
   const [draggingColumn, setDraggingColumn] = useState<ColumnKey | null>(null);
   const [showColumnSettings, setShowColumnSettings] = useState(false);
@@ -365,12 +365,14 @@ export function PartsListPage() {
   useEffect(() => {
     setColumnOrder(dedupeKeys(getStoredColumnOrder(columnOrderScope) ?? []));
     setHiddenColumns(
-      hasStoredHiddenColumns(columnOrderScope) ? getStoredHiddenColumns(columnOrderScope) : DEFAULT_HIDDEN_COLUMNS,
+      hasStoredHiddenColumns(columnOrderScope) ? getStoredHiddenColumns(columnOrderScope) : selectedCategoryId ? [] : DEFAULT_HIDDEN_COLUMNS,
     );
-  }, [columnOrderScope]);
+  }, [columnOrderScope, selectedCategoryId]);
 
   useEffect(() => {
     setShowLowStockOnly(searchParams.get("stockStatus") === "low_stock");
+    setSelectedIds(new Set());
+    setIsBulkEditing(false);
   }, [searchParams]);
 
   const selectedTagIds = searchParams.getAll("tagId");
@@ -886,9 +888,10 @@ export function PartsListPage() {
 
   function resetColumnSettings() {
     removeStoredColumnOrder(columnOrderScope);
-    setStoredHiddenColumns(columnOrderScope, DEFAULT_HIDDEN_COLUMNS);
+    const defaults = selectedCategoryId ? [] : DEFAULT_HIDDEN_COLUMNS;
+    setStoredHiddenColumns(columnOrderScope, defaults);
     setColumnOrder([]);
-    setHiddenColumns(DEFAULT_HIDDEN_COLUMNS);
+    setHiddenColumns(defaults);
     setColumnWidths({});
   }
 

@@ -267,6 +267,9 @@ export const apiClient = {
   updateCategoryHeaders(id: number, input: Partial<CategoryListHeader>[]) {
     return request<{ ok: true }>(`/api/categories/${id}/headers`, { method: "PUT", body: JSON.stringify(input) });
   },
+  updateCategoryConfiguration(id: number, input: { attributes: Partial<AttributeDefinition>[]; headers: (Omit<Partial<CategoryListHeader>, "attributeDefinitionId"> & { attributeIndex?: number })[] }) {
+    return request<{ ok: true }>(`/api/categories/${id}/configuration`, { method: "PUT", body: JSON.stringify(input) });
+  },
   listLocations() {
     return request<Location[]>("/api/locations");
   },

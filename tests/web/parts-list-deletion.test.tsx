@@ -173,3 +173,16 @@ it("shows parent and child specification values and toggles mixed-category sorti
   fireEvent.click(within(screen.getByRole("columnheader",{name:/パッケージ/})).getByRole("button"));
   await waitFor(()=>expect(order()).toEqual(["Part-1","Part-2","Part-3","Part-4"]));
 });
+
+it("clears selected inventory when switching categories",async()=>{
+  const base={sortOrder:0,createdAt:"",updatedAt:""};
+  vi.mocked(apiClient.listCategories).mockResolvedValue([{...base,id:1,name:"IC",slug:"ic"},{...base,id:2,name:"抵抗",slug:"r"}]);
+  vi.mocked(apiClient.listParts).mockImplementation(async params=>({items:[part(Number(params.get("categoryId"))||1)],total:1,page:1,pageSize:50}));
+  mount("/parts?categoryId=1");
+  await screen.findByRole("link",{name:"Part-1"});
+  const boxes=within(screen.getByRole("table")).getAllByRole("checkbox");
+  fireEvent.click(boxes[boxes.length-1]);
+  fireEvent.click(screen.getByRole("button",{name:"抵抗"}));
+  await screen.findByRole("link",{name:"Part-2"});
+  expect(within(screen.getByRole("table")).getAllByRole("checkbox").every(box=>!(box as HTMLInputElement).checked)).toBe(true);
+});
