@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { PartSummary } from "../../src/shared/types";
+import type { AttributeDefinition, CategoryListHeader, PartSummary } from "../../src/shared/types";
 import { PartsListPage } from "../../src/web/routes/PartsListPage";
 import { apiClient } from "../../src/web/lib/api-client";
 
@@ -90,4 +90,58 @@ it("uses the existing category filter when selecting from the sidebar", async ()
     expect(params.get("page")).toBeNull();
     expect(params.get("q")).toBe("test");
   });
+});
+
+function specHeader(categoryId: number, id: number, label: string, isVisible = true): CategoryListHeader {
+  const attributeDefinition: AttributeDefinition = {
+    id, categoryId, key: "spec_" + id, label, dataType: "text",
+    isSearchable: true, sortOrder: id, createdAt: "", updatedAt: "",
+  };
+  return { id, categoryId, attributeDefinitionId: id, attributeDefinition, label, sortOrder: id, isVisible };
+}
+function builtinHeader(categoryId: number, label: string, isVisible = true): CategoryListHeader {
+  return { categoryId, fieldKey: "modelNumber", label, sortOrder: 0, isVisible };
+}
+it("uses only the selected category's visible configured columns and preserves parent/child filtering", async () => {
+  vi.mocked(apiClient.listCategories).mockResolvedValue([
+    { id: 1, name: "IC", slug: "ic", sortOrder: 0, createdAt: "", updatedAt: "" },
+    { id: 2, parentId: 1, name: "DCDCコンバータ", slug: "dcdc", sortOrder: 0, createdAt: "", updatedAt: "" },
+    { id: 3, name: "抵抗", slug: "resistor", sortOrder: 0, createdAt: "", updatedAt: "" },
+  ]);
+  vi.mocked(apiClient.listCategoryHeaders).mockImplementation(async id => {
+    if (id === 1) return [builtinHeader(1, "親の型番"), specHeader(1, 11, "親専用仕様"), specHeader(1, 12, "非表示の親仕様", false)];
+    if (id === 2) return [builtinHeader(2, "子の型番"), specHeader(2, 21, "子専用仕様"), specHeader(2, 22, "非表示の子仕様", false)];
+    return [];
+  });
+  vi.mocked(apiClient.listParts).mockImplementation(async params => ({
+    items: [{ ...part(1), categoryId: 2, categoryName: "DCDCコンバータ", categoryParentName: "IC" }],
+    total: 1, page: Number(params.get("page") ?? "1"), pageSize: Number(params.get("pageSize") ?? "50"),
+  }));
+  mount("/parts?categoryId=1");
+  await screen.findByRole("columnheader", { name: /親専用仕様/ });
+  expect(screen.getByRole("columnheader", { name: /親の型番/ })).toBeTruthy();
+  expect(screen.queryByRole("columnheader", { name: /非表示の親仕様|子専用仕様|メーカー/ })).toBeNull();
+  expect(apiClient.listCategoryHeaders).not.toHaveBeenCalledWith(2);
+  fireEvent.click(screen.getByRole("button", { name: "DCDCコンバータ" }));
+  await screen.findByRole("columnheader", { name: /子専用仕様/ });
+  expect(screen.getByRole("columnheader", { name: /子の型番/ })).toBeTruthy();
+  expect(screen.queryByRole("columnheader", { name: /親専用仕様|非表示の子仕様/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /^IC$/ }));
+  await screen.findByRole("columnheader", { name: /親専用仕様/ });
+  expect(screen.queryByRole("columnheader", { name: /子専用仕様/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "抵抗" }));
+  await screen.findByRole("columnheader", { name: /メーカー/ });
+  expect(screen.queryByRole("columnheader", { name: /親専用仕様|子専用仕様/ })).toBeNull();
+});
+it("keeps default columns for an unconfigured parent without inheriting child headers", async () => {
+  vi.mocked(apiClient.listCategories).mockResolvedValue([
+    { id: 1, name: "IC", slug: "ic", sortOrder: 0, createdAt: "", updatedAt: "" },
+    { id: 2, parentId: 1, name: "DCDCコンバータ", slug: "dcdc", sortOrder: 0, createdAt: "", updatedAt: "" },
+  ]);
+  vi.mocked(apiClient.listCategoryHeaders).mockImplementation(async id => id === 2 ? [specHeader(2, 21, "子専用仕様")] : []);
+  vi.mocked(apiClient.listParts).mockResolvedValue({ items: [part(1)], total: 1, page: 1, pageSize: 50 });
+  mount("/parts?categoryId=1");
+  await screen.findByRole("columnheader", { name: /メーカー/ });
+  expect(screen.queryByRole("columnheader", { name: /子専用仕様/ })).toBeNull();
+  expect(apiClient.listCategoryHeaders).not.toHaveBeenCalledWith(2);
 });
