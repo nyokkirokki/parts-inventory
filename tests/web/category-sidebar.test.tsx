@@ -30,7 +30,7 @@ it("selects parent, standalone and all categories and opens the selected child's
   const onSelect = vi.fn();
   render(<CategorySidebar categories={categories} selectedId="2" onSelect={onSelect} />);
   expect(screen.getByRole("button", { name: "DCDCコンバータ" }).getAttribute("aria-pressed")).toBe("true");
-  fireEvent.click(screen.getByRole("button", { name: "IC", exact: true }));
+  fireEvent.click(screen.getByRole("button", { name: /^IC$/ }));
   fireEvent.click(screen.getByRole("button", { name: "抵抗" }));
   fireEvent.click(screen.getByRole("button", { name: "全カテゴリ" }));
   expect(onSelect.mock.calls).toEqual([["1"], ["3"], [""]]);
