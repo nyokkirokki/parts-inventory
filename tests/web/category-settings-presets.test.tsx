@@ -1,0 +1,31 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { afterEach, expect, it, vi } from "vitest";
+import { CategorySettingsPage } from "../../src/web/routes/CategorySettingsPage";
+import { apiClient } from "../../src/web/lib/api-client";
+vi.mock("../../src/web/lib/api-client",()=>({apiClient:{listCategories:vi.fn(),listCategoryAttributes:vi.fn(),listCategoryHeaders:vi.fn(),updateCategoryAttributes:vi.fn(),updateCategoryHeaders:vi.fn()}}));
+afterEach(()=>{cleanup();vi.resetAllMocks();});
+function mount(){
+  vi.mocked(apiClient.listCategories).mockResolvedValue([{id:1,name:"抵抗",slug:"r",sortOrder:0,createdAt:"",updatedAt:""}]);
+  vi.mocked(apiClient.listCategoryHeaders).mockResolvedValue([]);
+  render(<MemoryRouter initialEntries={["/categories/1/settings"]}><Routes><Route path="/categories/:id/settings" element={<CategorySettingsPage/>}/></Routes></MemoryRouter>);
+}
+it("offers a dropdown for standard specifications and fills a new local definition",async()=>{
+  vi.mocked(apiClient.listCategoryAttributes).mockResolvedValue([]);
+  mount();
+  fireEvent.click(await screen.findByRole("button",{name:/仕様項目を追加/}));
+  fireEvent.change(screen.getByLabelText("仕様項目を選択"),{target:{value:"package"}});
+  expect(screen.getByDisplayValue("パッケージ")).toBeTruthy();
+  expect(apiClient.updateCategoryAttributes).not.toHaveBeenCalled();
+});
+it("reuses a hidden existing specification instead of duplicating it",async()=>{
+  vi.mocked(apiClient.listCategoryAttributes).mockResolvedValue([{id:8,categoryId:1,key:"old-package",label:"パッケージ",dataType:"text",isSearchable:true,sortOrder:0,createdAt:"",updatedAt:""}]);
+  mount();
+  await screen.findByDisplayValue("パッケージ");
+  fireEvent.click(screen.getByRole("button",{name:/仕様項目を追加/}));
+  fireEvent.change(screen.getByLabelText("仕様項目を選択"),{target:{value:"existing:8"}});
+  await waitFor(()=>expect(screen.queryByLabelText("仕様項目を選択")).toBeNull());
+  expect(screen.getAllByDisplayValue("パッケージ")).toHaveLength(1);
+  expect((screen.getByRole("checkbox",{name:"一覧に表示"}) as HTMLInputElement).checked).toBe(true);
+});

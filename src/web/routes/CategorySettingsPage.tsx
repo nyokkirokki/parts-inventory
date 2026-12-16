@@ -6,12 +6,22 @@ import { apiClient } from "../lib/api-client";
 
 const FIELD_OPTIONS: { value: string; label: string }[] = [
   { value: "modelNumber", label: "型番・部品名" },
+  { value: "name", label: "部品名" },
   { value: "description", label: "説明" },
   { value: "manufacturer", label: "メーカー" },
   { value: "categoryName", label: "カテゴリ" },
   { value: "status", label: "ステータス" },
   { value: "location", label: "保管場所" },
   { value: "stockQuantity", label: "在庫数" },
+  { value: "price", label: "単価" },
+  { value: "footprint", label: "フットプリント" },
+  { value: "lowStockThreshold", label: "低在庫しきい値" },
+  { value: "purchaseUrl", label: "購入先" },
+  { value: "datasheetUrl", label: "データシート" },
+  { value: "memo", label: "メモ" },
+  { value: "tags", label: "タグ" },
+  { value: "createdAt", label: "作成日" },
+  { value: "updatedAt", label: "更新日" },
   { value: "actions", label: "操作" },
 ];
 
@@ -31,7 +41,23 @@ type UnifiedRow = {
   headerId?: number;
   /** Tracks the original attribute key for remapping after save */
   _originalKey?: string;
+  groupName?: string | null;
 };
+
+// Standard choices from the existing inventory schema, plus mounting style.
+const SPEC_PRESETS: { key: string; label: string; dataType: UnifiedRow["dataType"]; unit: string }[] = [
+  { key: "package", label: "パッケージ", dataType: "text", unit: "" },
+  { key: "mounting_type", label: "実装形態", dataType: "text", unit: "" },
+  { key: "resistance", label: "抵抗値", dataType: "number", unit: "Ω" },
+  { key: "capacitance", label: "静電容量", dataType: "number", unit: "F" },
+  { key: "voltage", label: "定格電圧", dataType: "number", unit: "V" },
+  { key: "tolerance", label: "許容差", dataType: "number", unit: "%" },
+  { key: "power_rating", label: "定格電力", dataType: "number", unit: "W" },
+  { key: "pins", label: "ピン数", dataType: "number", unit: "" },
+  { key: "supply_voltage", label: "電源電圧", dataType: "number", unit: "V" },
+  { key: "interface", label: "インターフェース", dataType: "text", unit: "" },
+  { key: "frequency", label: "周波数", dataType: "number", unit: "Hz" },
+];
 
 function mergeToRows(attrs: AttributeDefinition[], headers: CategoryListHeader[]): UnifiedRow[] {
   const rows: UnifiedRow[] = [];
@@ -66,6 +92,7 @@ function mergeToRows(attrs: AttributeDefinition[], headers: CategoryListHeader[]
         attributeId: ad.id,
         headerId: h.id,
         _originalKey: ad.key,
+        groupName: ad.groupName,
       });
     }
   }
@@ -83,6 +110,7 @@ function mergeToRows(attrs: AttributeDefinition[], headers: CategoryListHeader[]
         isVisible: false,
         attributeId: ad.id,
         _originalKey: ad.key,
+        groupName: ad.groupName,
       });
     }
   }
@@ -137,6 +165,8 @@ export function CategorySettingsPage() {
       const specRows = rows.filter((r) => r.rowType === "spec");
       const attrInputs = specRows.map((r, i) => ({
         id: r.attributeId,
+        key: r._originalKey,
+        groupName: r.groupName,
         label: r.label,
         dataType: r.dataType,
         unit: r.unit || null,
@@ -165,7 +195,7 @@ export function CategorySettingsPage() {
           attrId = r.attributeId;
         } else {
           // Match by label (for newly created attrs)
-          const match = savedAttrs.find((a) => a.label === r.label);
+          const match = r._originalKey ? savedAttrs.find((a) => a.key === r._originalKey) : savedAttrs.find((a) => a.label === r.label);
           attrId = match?.id ?? null;
         }
         return {
@@ -213,6 +243,25 @@ export function CategorySettingsPage() {
         isVisible: true,
       },
     ]);
+  }
+
+  function selectSpec(index: number, choice: string) {
+    setRows(prev => {
+      const draft = prev[index];
+      if (!draft || draft.rowType !== "spec" || draft.attributeId || draft.headerId) return prev;
+      if (choice.startsWith("existing:")) {
+        const id = Number(choice.slice(9));
+        return prev.map(row => row.attributeId === id ? { ...row, isVisible: true } : row).filter((_, i) => i !== index);
+      }
+      const preset = SPEC_PRESETS.find(item => item.key === choice);
+      if (!preset) return prev;
+      const existing = prev.findIndex((row, i) => i !== index && row.rowType === "spec" &&
+        (row._originalKey === preset.key || row.label.trim() === preset.label));
+      if (existing >= 0) {
+        return prev.map((row, i) => i === existing ? { ...row, isVisible: true } : row).filter((_, i) => i !== index);
+      }
+      return prev.map((row, i) => i === index ? { ...row, label: preset.label, dataType: preset.dataType, unit: preset.unit, _originalKey: preset.key } : row);
+    });
   }
 
   function addSpec() {
@@ -265,7 +314,24 @@ export function CategorySettingsPage() {
               {row.rowType === "builtin" ? (
                 <BuiltinRowEditor row={row} index={index} onUpdate={updateRow} onRemove={removeRow} />
               ) : (
-                <SpecRowEditor row={row} index={index} onUpdate={updateRow} onRemove={removeRow} />
+                <>
+                  {!row.attributeId && !row.headerId && (
+                    <label className="mb-2 grid gap-1 text-xs text-slate-600">
+                      仕様項目を選択
+                      <select className="w-full rounded border border-slate-300 px-2 py-1.5 text-sm" value="" onChange={e => selectSpec(index, e.target.value)}>
+                        <option value="">選択するか、下に新規入力してください</option>
+                        <optgroup label="既存の仕様項目">
+                          {rows.filter(other => other.rowType === "spec" && other.attributeId && !other.isVisible).map(other =>
+                            <option key={other.attributeId} value={`existing:${other.attributeId}`}>{other.label}</option>)}
+                        </optgroup>
+                        <optgroup label="標準の仕様項目">
+                          {SPEC_PRESETS.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}
+                        </optgroup>
+                      </select>
+                    </label>
+                  )}
+                  <SpecRowEditor row={row} index={index} onUpdate={updateRow} onRemove={removeRow} />
+                </>
               )}
             </div>
           ))}

@@ -20,7 +20,7 @@ export const attributeDefinitionSchema = z.object({
 export const categoryListHeaderSchema = z.object({
   id: z.number().optional(),
   attributeDefinitionId: z.number().optional().nullable(),
-  fieldKey: z.enum(["modelNumber", "name", "description", "manufacturer", "categoryName", "status", "location", "stockQuantity", "archived", "actions"]).optional().nullable(),
+  fieldKey: z.enum(["modelNumber", "name", "description", "manufacturer", "categoryName", "status", "location", "stockQuantity", "price", "footprint", "lowStockThreshold", "purchaseUrl", "datasheetUrl", "memo", "tags", "createdAt", "updatedAt", "archived", "actions"]).optional().nullable(),
   label: z.string().trim().min(1),
   sortOrder: z.number().default(0),
   isVisible: z.boolean().default(true),
