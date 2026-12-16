@@ -150,7 +150,7 @@ export class CategoriesRepository {
   }
 
 
-  private async attributeStatements(categoryId: number, inputs: AttributeDefinitionInput[]): Promise<D1PreparedStatement[]> {
+  private async attributeStatements(categoryId: number, inputs: AttributeDefinitionInput[], preserveDefinitions = false): Promise<D1PreparedStatement[]> {
     if (!(await this.findById(categoryId))) {
       throw new AppError("CATEGORY_NOT_FOUND", "Category not found.", 404);
     }
@@ -203,10 +203,10 @@ export class CategoriesRepository {
     ];
     const statements: D1PreparedStatement[] = [
       this.db.prepare(guard).bind(categoryId, categoryId, inputJson, inputJson),
-      this.db.prepare(
+      ...(preserveDefinitions ? [] : [this.db.prepare(
         "DELETE FROM attribute_definitions WHERE category_id=? AND id NOT IN " +
         "(SELECT CAST(value AS INTEGER) FROM json_each(?))",
-      ).bind(categoryId, oldIds),
+      ).bind(categoryId, oldIds)]),
       this.db.prepare(
         "UPDATE attribute_definitions SET (" + inputColumns.join(",") + ") = " +
         "(SELECT " + inputValues.join(",") + " FROM json_each(?) j " +
@@ -294,7 +294,7 @@ export class CategoriesRepository {
       if (targets.has(target)) throw new AppError("DUPLICATE_HEADER", "同じ一覧表示列を複数登録できません。", 400);
       targets.add(target);
     }
-    const statements = await this.attributeStatements(categoryId, attributes);
+    const statements = await this.attributeStatements(categoryId, attributes, true);
     statements.push(this.db.prepare("DELETE FROM category_list_headers WHERE category_id=? AND id NOT IN (SELECT CAST(value AS INTEGER) FROM json_each(?))").bind(categoryId, JSON.stringify(ids)));
     for (const h of headers) {
       const key = h.attributeIndex === undefined ? null : attributes[h.attributeIndex].key!;

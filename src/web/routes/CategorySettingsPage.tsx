@@ -425,13 +425,14 @@ function SpecRowEditor({
       </div>
       <div className="grid grid-cols-2 gap-2">
         <div className="space-y-1">
-          <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">項目名</label>
+          <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{row.attributeId ? "一覧での表示名" : "項目名"}</label>
           <input
             className="w-full rounded border border-slate-300 px-2 py-1.5 text-sm"
             value={row.label}
             onChange={(e) => onUpdate(index, { label: e.target.value })}
             placeholder="例: 抵抗値"
           />
+          {row.attributeId && <p className="text-xs text-slate-500">仕様定義: {row.definitionLabel ?? row.label}</p>}
         </div>
         <div className="grid grid-cols-2 gap-2">
           <div className="space-y-1">

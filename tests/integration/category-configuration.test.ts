@@ -28,3 +28,17 @@ it("saves new definitions and headers atomically and hides a used specification 
   expect((await put("/headers",[{label:"orphan"}])).response.status).toBe(400);
   expect((await c.request(path+"/headers")).body.data[0].id).toBe(saved.id);
 });
+
+it("rolls back a new specification if a later header statement fails",async()=>{
+  const c=createTestClient();
+  const id=(await c.request("/api/categories",{method:"POST",body:JSON.stringify({name:"Config rollback"})})).body.data.id;
+  const path="/api/categories/"+id;
+  await c.db.exec("CREATE TRIGGER reject_test_header BEFORE INSERT ON category_list_headers WHEN NEW.label='reject-test' BEGIN SELECT RAISE(ABORT,'test header failure'); END;");
+  const result=await c.request(path+"/configuration",{method:"PUT",body:JSON.stringify({
+    attributes:[{key:"new-spec",label:"new-spec",dataType:"text"}],
+    headers:[{attributeIndex:0,label:"reject-test"}],
+  })});
+  expect(result.response.ok).toBe(false);
+  expect((await c.request(path+"/attributes")).body.data).toEqual([]);
+  expect((await c.request(path+"/headers")).body.data).toEqual([]);
+});
