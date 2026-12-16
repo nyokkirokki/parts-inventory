@@ -54,7 +54,7 @@ it("returns existing imported capacitor specifications and sorts legacy Japanese
   expect(result.response.status).toBe(200);
   expect(result.body.data.map((p:{modelNumber:string})=>p.modelNumber)).toEqual(["B","A"]);
   const {resolveSpecColumnValue}=await import("../../src/web/lib/spec-column-value");
-  expect(defs.map((d:import("../../src/shared/types").AttributeDefinition)=>resolveSpecColumnValue(result.body.data[0],d,true)?.display)).toEqual(["1608","50V","0.1uF","セラミック"]);
+  expect(Object.fromEntries(defs.map((d:import("../../src/shared/types").AttributeDefinition)=>[d.key,resolveSpecColumnValue(result.body.data[0],d,true)?.display]))).toEqual({package:"1608",voltage:"50V",capacitance:"0.1uF",material:"セラミック"});
   const last=await c.request("/api/parts?categoryId="+parent+"&sort=mixed_attr_"+def.id+"&direction=asc&pageSize=2&page=2");
   expect(last.body.data[0].modelNumber).toBe("C");
 });
