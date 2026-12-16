@@ -5,7 +5,7 @@ import { PartsSearchInput } from "../components/parts/PartsSearchInput";
 import { Skeleton } from "../components/ui/Skeleton";
 import { apiClient, type BulkUpdatePartsInput } from "../lib/api-client";
 import { getColumnOrderScope, getStoredColumnOrder, getStoredHiddenColumns, hasStoredHiddenColumns, removeStoredColumnOrder, setStoredColumnOrder, setStoredHiddenColumns } from "../lib/column-order-storage";
-import { formatDate, formatPrice } from "../lib/format";
+import { formatCategoryPath, formatDate, formatPrice } from "../lib/format";
 import { clampPartsPage, clearMixedCategorySpecFilters, clearSearchParamValues, toggleSearchParamValue } from "../lib/url-filters";
 
 type SortDirection = "asc" | "desc";
@@ -496,10 +496,10 @@ export function PartsListPage() {
             onClick={(e) => { e.stopPropagation(); sortByKey("categoryName"); }}
             title="カテゴリで並び替え"
           >
-            {part.categoryName}
+            {formatCategoryPath(part)}
           </button>
         ),
-        sortValue: (part) => part.categoryName,
+        sortValue: (part) => formatCategoryPath(part),
       },
       {
         key: "status",
@@ -1252,7 +1252,7 @@ export function PartsListPage() {
                 <div className="flex min-w-0 items-start justify-between gap-2 pl-7">
                   <div className="min-w-0 flex-1">
                     <Link className="mobile-part-title block text-base font-semibold text-app-link" to={`/parts/${part.id}`} onClick={(event) => event.stopPropagation()}>{part.modelNumber}</Link>
-                    <p className="mobile-part-meta mt-1 text-xs text-slate-500">{part.categoryName}</p>
+                    <p className="mobile-part-meta mt-1 text-xs text-slate-500">{formatCategoryPath(part)}</p>
                   </div>
                   {isLowStock(part) && <span className="badge shrink-0 bg-app-soft text-app-danger">低在庫</span>}
                 </div>

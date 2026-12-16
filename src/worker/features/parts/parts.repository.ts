@@ -177,7 +177,7 @@ export class PartsRepository {
     const sortColumns: Record<string, string[]> = {
       modelNumber: ["p.model_number COLLATE NOCASE"],
       manufacturer: ["p.manufacturer COLLATE NOCASE"],
-      categoryName: ["c.name COLLATE NOCASE"],
+      categoryName: ["(COALESCE((SELECT parent.name || ' / ' FROM categories parent WHERE parent.id = c.parent_id), '') || c.name) COLLATE NOCASE"],
       status: ["(s.id IS NULL)", "s.sort_order", "s.name COLLATE NOCASE"],
       stockQuantity: ["p.stock_quantity"],
       location: ["l.name COLLATE NOCASE", "p.case_number COLLATE NOCASE"],
@@ -221,7 +221,7 @@ export class PartsRepository {
     const pageParams = [...params, pageSize, (page - 1) * pageSize];
     const { results } = await this.db
       .prepare(
-        `SELECT p.*, c.name AS category_name, c.slug AS category_slug, l.name AS location_name, l.code AS location_code,
+        `SELECT p.*, c.name AS category_name, (SELECT parent.name FROM categories parent WHERE parent.id = c.parent_id) AS category_parent_name, c.slug AS category_slug, l.name AS location_name, l.code AS location_code,
                 s.name AS status_name, s.slug AS status_slug, s.color AS status_color
          FROM parts p
          JOIN categories c ON c.id = p.category_id
@@ -246,7 +246,7 @@ export class PartsRepository {
 
     const { results } = await this.db
       .prepare(
-        `SELECT p.*, c.name AS category_name, c.slug AS category_slug, l.name AS location_name, l.code AS location_code,
+        `SELECT p.*, c.name AS category_name, (SELECT parent.name FROM categories parent WHERE parent.id = c.parent_id) AS category_parent_name, c.slug AS category_slug, l.name AS location_name, l.code AS location_code,
                 s.name AS status_name, s.slug AS status_slug, s.color AS status_color
          FROM parts p
          JOIN categories c ON c.id = p.category_id
@@ -422,7 +422,7 @@ export class PartsRepository {
   async getById(id: number): Promise<PartSummary | null> {
     const row = await this.db
       .prepare(
-        `SELECT p.*, c.name AS category_name, c.slug AS category_slug, l.name AS location_name, l.code AS location_code,
+        `SELECT p.*, c.name AS category_name, (SELECT parent.name FROM categories parent WHERE parent.id = c.parent_id) AS category_parent_name, c.slug AS category_slug, l.name AS location_name, l.code AS location_code,
                 s.name AS status_name, s.slug AS status_slug, s.color AS status_color
          FROM parts p
          JOIN categories c ON c.id = p.category_id
@@ -702,7 +702,7 @@ export class PartsRepository {
   async rebuildSearchTextForCategory(categoryId: number): Promise<void> {
     const { results } = await this.db
       .prepare(
-        `SELECT p.*, c.name AS category_name, c.slug AS category_slug, l.name AS location_name, l.code AS location_code,
+        `SELECT p.*, c.name AS category_name, (SELECT parent.name FROM categories parent WHERE parent.id = c.parent_id) AS category_parent_name, c.slug AS category_slug, l.name AS location_name, l.code AS location_code,
                 s.name AS status_name, s.slug AS status_slug, s.color AS status_color
          FROM parts p
          JOIN categories c ON c.id = p.category_id
@@ -722,7 +722,7 @@ export class PartsRepository {
       const chunk = ids.slice(start, start + 80);
       const marks = chunk.map(() => "?").join(", ");
       const { results } = await this.db.prepare(
-        "SELECT p.*, c.name AS category_name, c.slug AS category_slug, l.name AS location_name, l.code AS location_code, " +
+        "SELECT p.*, c.name AS category_name, (SELECT parent.name FROM categories parent WHERE parent.id = c.parent_id) AS category_parent_name, c.slug AS category_slug, l.name AS location_name, l.code AS location_code, " +
         "s.name AS status_name, s.slug AS status_slug, s.color AS status_color " +
         "FROM parts p JOIN categories c ON c.id = p.category_id " +
         "LEFT JOIN locations l ON l.id = p.location_id LEFT JOIN part_statuses s ON s.id = p.status_id " +

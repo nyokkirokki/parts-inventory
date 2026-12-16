@@ -210,6 +210,7 @@ export function mapPart(row: DbPartRow, attributes: PartAttribute[], tags: Tag[]
     id: row.id,
     categoryId: row.category_id,
     categoryName: row.category_name,
+    categoryParentName: row.category_parent_name ?? null,
     categorySlug: row.category_slug,
     modelNumber: row.model_number,
     name: row.name,

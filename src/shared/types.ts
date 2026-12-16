@@ -97,6 +97,7 @@ export type PartSummary = {
   id: number;
   categoryId: number;
   categoryName: string;
+  categoryParentName?: string | null;
   categorySlug: string;
   modelNumber: string;
   name: string;
