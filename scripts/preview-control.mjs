@@ -28,6 +28,25 @@ export function authorize(event, pull, context) {
   return { mode: "deploy", number, sha: match[1] };
 }
 
+export function requireIndependentApproval(reviews, ownerId) {
+  if (!Array.isArray(reviews) || !Number.isSafeInteger(ownerId) || ownerId <= 0 || ownerId === OWNER_ID) throw new Error("Invalid approval context");
+  if (!reviews.some(review => review.state === "approved" && review.user?.id === ownerId &&
+      review.environments?.some(environment => environment.name === "preview"))) {
+    throw new Error("Independent repository owner approval for preview is required");
+  }
+}
+
+async function verifyApproval(event) {
+  const run = process.env.GITHUB_RUN_ID;
+  if (!/^[1-9][0-9]*$/.test(run ?? "")) throw new Error("Invalid run ID");
+  const response = await fetch("https://api.github.com/repos/" + UPSTREAM + "/actions/runs/" + run + "/approvals", {
+    headers: { Authorization: "Bearer " + process.env.GH_TOKEN, Accept: "application/vnd.github+json" },
+    redirect: "error", signal: AbortSignal.timeout(15000),
+  });
+  if (!response.ok) throw new Error("Approval lookup failed: " + response.status);
+  requireIndependentApproval(await response.json(), event.repository?.owner?.id);
+}
+
 async function main() {
   const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
   const number = String(event.issue?.number);
@@ -44,6 +63,7 @@ async function main() {
   });
   if (process.env.EXPECTED_SHA && result.sha !== process.env.EXPECTED_SHA) throw new Error("PR changed after authorization");
   if (process.env.EXPECTED_MODE && result.mode !== process.env.EXPECTED_MODE) throw new Error("Mode changed");
+  if (process.env.REQUIRE_PREVIEW_APPROVAL === "true") await verifyApproval(event);
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, Object.entries(result).map(([k,v]) => k + "=" + v + "\n").join(""));
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) await main();

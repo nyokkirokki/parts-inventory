@@ -1,10 +1,18 @@
 import { spawnSync } from "node:child_process";
+import { createHmac } from "node:crypto";
 import { appendFileSync, mkdtempSync, writeFileSync, rmSync, lstatSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const WORKER = "parts-inventory";
+
+// The seed never leaves the trusted runner; each preview sees only its own password.
+export function previewCredentials(pr, user, seed) {
+  resourceNames(pr);
+  if (!user || user.includes(":") || seed.length < 32) throw new Error("Preview username must be nonempty without colon; seed needs 32+ random characters");
+  return { user, password: createHmac("sha256", seed).update("parts-inventory/preview/v1/pr-" + pr).digest("hex") };
+}
 
 export function validateArtifact(root) {
   const entries = readdirSync(root).sort();
@@ -110,18 +118,26 @@ async function deploy(pr) {
   const artifact = resolve(required("PREVIEW_ARTIFACT"));
   validateArtifact(artifact);
   const names = resourceNames(pr);
-  const user = required("PREVIEW_BASIC_AUTH_USER");
-  const password = required("PREVIEW_BASIC_AUTH_PASSWORD");
-  if (user.includes(":") || password.length < 16) throw new Error("Preview username must not contain colon; password needs 16+ characters");
+  const { user, password } = previewCredentials(pr, required("PREVIEW_BASIC_AUTH_USER"), required("PREVIEW_BASIC_AUTH_PASSWORD"));
+  if (process.env.GITHUB_ACTIONS === "true") console.log("::add-mask::" + password);
   // Never copy production data or load the production wrangler.toml.
-  let db = await databaseByName(names.database);
-  if (!db) db = await cf("/d1/database", "POST", { name: names.database });
-  if (db.name !== names.database || !UUID.test(db.uuid ?? "")) throw new Error("Unexpected D1 identity");
-  const configs = buildConfigs(pr, db.uuid, artifact);
-  const dir = mkdtempSync(join(tmpdir(), "parts-preview-"));
-  // Keep generated configs in repo root so bundling resolves the project's dependencies.
-  const configDir = mkdtempSync(resolve(process.cwd(), ".preview-config-"));
+  let db;
+  let createdDb = false;
+  let existingPreview;
+  let attemptedPreview = false;
+  let dir, configDir;
   try {
+    // Resolve both identities before mutation; never roll back pre-existing resources.
+    existingPreview = await previewByName(names.preview);
+    db = await databaseByName(names.database);
+    if (!db) {
+      db = await cf("/d1/database", "POST", { name: names.database });
+      createdDb = true;
+    }
+    if (db.name !== names.database || !UUID.test(db.uuid ?? "")) throw new Error("Unexpected D1 identity");
+    const configs = buildConfigs(pr, db.uuid, artifact);
+    dir = mkdtempSync(join(tmpdir(), "parts-preview-"));
+    configDir = mkdtempSync(resolve(process.cwd(), ".preview-config-"));
     const migrationFile = join(configDir, "migration.json");
     const previewFile = join(configDir, "preview.json");
     const secretsFile = join(dir, "secrets.json");
@@ -131,6 +147,7 @@ async function deploy(pr) {
     // The upstream lockfile already contains Wrangler >= 4.135.0.
     const cli = ["exec", "wrangler"];
     run([...cli, "d1", "migrations", "apply", names.database, "--remote", "--config", migrationFile]);
+    attemptedPreview = true;
     run([...cli, "preview", "--config", previewFile, "--name", names.preview, "--ignore-base-config"]);
     run([...cli, "preview", "secret", "bulk", secretsFile, "--config", previewFile, "--name", names.preview]);
     // Query the authenticated API rather than parsing the CLI's human/machine output.
@@ -157,9 +174,30 @@ async function deploy(pr) {
     if (!ready) throw new Error("Preview authentication/API/UI smoke test failed");
     console.log("Preview ready: " + url);
     if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, "preview_url=" + url + "\n");
+  } catch (error) {
+    try {
+      // A CLI failure may still have created a Preview. Do not remove an existing one.
+      if (!existingPreview && attemptedPreview) {
+        const created = await previewByName(names.preview);
+        if (created) {
+          if (!/^[0-9a-f]{32}$/i.test(created.id)) throw new Error("Unexpected Preview ID during rollback");
+          await cf("/workers/workers/" + WORKER + "/previews/" + created.id, "DELETE");
+        }
+      }
+      // If an existing Preview might now reference the new DB, leave it for inspection.
+      if (createdDb && (!existingPreview || !attemptedPreview)) {
+        const current = await databaseByName(names.database);
+        if (current && db?.name === names.database && UUID.test(db.uuid) && current.uuid === db.uuid) {
+          await cf("/d1/database/" + db.uuid, "DELETE");
+        } else if (current) throw new Error("D1 identity changed during rollback");
+      }
+    } catch {
+      console.error("Rollback incomplete; inspect PR resources and run authorized cleanup.");
+    }
+    throw error;
   } finally {
-    rmSync(dir, { recursive: true, force: true });
-    rmSync(configDir, { recursive: true, force: true });
+    if (dir) rmSync(dir, { recursive: true, force: true });
+    if (configDir) rmSync(configDir, { recursive: true, force: true });
   }
 }
 

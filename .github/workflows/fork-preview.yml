@@ -87,6 +87,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      actions: read
     outputs:
       url: ${{ steps.deploy.outputs.preview_url }}
     steps:
@@ -116,6 +117,7 @@ jobs:
           TRIGGERING_ACTOR: ${{ github.triggering_actor }}
           EXPECTED_SHA: ${{ needs.authorize.outputs.sha }}
           EXPECTED_MODE: deploy
+          REQUIRE_PREVIEW_APPROVAL: "true"
       - id: deploy
         run: node scripts/preview-deploy.mjs deploy
         env:
@@ -154,6 +156,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      actions: read
     steps:
       - uses: actions/checkout@v7
         with:
@@ -168,6 +171,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TRIGGERING_ACTOR: ${{ github.triggering_actor }}
           EXPECTED_MODE: cleanup
+          REQUIRE_PREVIEW_APPROVAL: "true"
       - run: node scripts/preview-deploy.mjs cleanup
         env:
           PR_NUMBER: ${{ needs.authorize.outputs.number }}

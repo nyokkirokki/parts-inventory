@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { authorize, OWNER, OWNER_ID, UPSTREAM, FORK } from "./preview-control.mjs";
-import { buildConfigs, exactResource, resourceNames, validateArtifact } from "./preview-deploy.mjs";
+import { authorize, requireIndependentApproval, OWNER, OWNER_ID, UPSTREAM, FORK } from "./preview-control.mjs";
+import { buildConfigs, exactResource, resourceNames, validateArtifact, previewCredentials } from "./preview-deploy.mjs";
 import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -40,4 +40,22 @@ test("artifact rejects config, symlink and non-SQL migrations", () => {
     rmSync(join(root,"wrangler.toml")); symlinkSync(join(root,"index.js"),join(root,"assets","link")); assert.throws(() => validateArtifact(root));
     rmSync(join(root,"assets","link")); writeFileSync(join(root,"migrations","bad.js"),""); assert.throws(() => validateArtifact(root));
   } finally { rmSync(root,{recursive:true,force:true}); }
+});
+
+test("PR credentials are deterministic, isolated, and reject a short seed", () => {
+  const seed = "a".repeat(32);
+  const a = previewCredentials(39,"preview",seed);
+  assert.equal(a.password.length,64);
+  assert.deepEqual(a,previewCredentials(39,"preview",seed));
+  assert.notEqual(a.password,previewCredentials(40,"preview",seed).password);
+  assert.notEqual(a.password,previewCredentials(39,"preview","b".repeat(32)).password);
+  assert.throws(() => previewCredentials(39,"preview","short"));
+  assert.throws(() => previewCredentials(39,"bad:user",seed));
+});
+test("only recorded repository owner approval for preview is accepted", () => {
+  const ownerId = 123;
+  const review = {state:"approved",user:{id:ownerId},environments:[{name:"preview"}]};
+  requireIndependentApproval([review],ownerId);
+  for (const rows of [[], [{...review,state:"rejected"}],[{...review,user:{id:OWNER_ID}}],[{...review,environments:[{name:"production"}]}]]) assert.throws(() => requireIndependentApproval(rows,ownerId));
+  assert.throws(() => requireIndependentApproval([review],OWNER_ID));
 });
