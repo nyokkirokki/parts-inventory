@@ -6,6 +6,7 @@ import { PartProjectsPanel } from "../components/parts/PartProjectsPanel";
 import { Skeleton } from "../components/ui/Skeleton";
 import { apiClient } from "../lib/api-client";
 import { formatCategoryPath, formatDate, formatPrice } from "../lib/format";
+import { readPartAttributes } from "@shared/part-attributes";
 
 export function PartDetailPage() {
   const id = Number(useParams().id);
@@ -39,6 +40,7 @@ function PartDetailContent({ id }: { id: number }) {
 
   if (error && !part) return <div className="p-4 text-app-danger">{error}</div>;
   if (!part) return <PartDetailSkeleton />;
+  const displayAttributes = readPartAttributes(part);
 
   async function archivePart() {
     if (!part || !confirm(`${part.modelNumber} をアーカイブしますか？`)) return;
@@ -174,13 +176,13 @@ function PartDetailContent({ id }: { id: number }) {
       <section className="panel-card p-3 sm:p-4 lg:col-span-2">
         <h2 className="mb-3 text-sm font-semibold">仕様一覧</h2>
         <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-5">
-          {part.attributes?.map((attribute) => (
+          {displayAttributes.map((attribute) => (
             <div key={attribute.key} className="min-w-0 rounded border border-slate-200 bg-slate-50 p-3 text-sm">
               <span className="break-words text-xs text-slate-500">{attribute.label || attribute.key}</span>
               <div className="break-words font-medium">{attribute.value} {attribute.unit}</div>
             </div>
           ))}
-          {(!part.attributes || part.attributes.length === 0) && (
+          {displayAttributes.length === 0 && (
             <p className="text-sm text-slate-500 sm:col-span-3 lg:col-span-5">仕様なし</p>
           )}
         </div>

@@ -70,7 +70,7 @@ export type CategoryListHeader = {
   id?: number;
   categoryId: number;
   attributeDefinitionId?: number | null;
-  fieldKey?: "modelNumber" | "name" | "description" | "manufacturer" | "categoryName" | "status" | "location" | "stockQuantity" | "archived" | "actions" | null;
+  fieldKey?: "modelNumber" | "name" | "description" | "manufacturer" | "categoryName" | "status" | "location" | "stockQuantity" | "price" | "footprint" | "lowStockThreshold" | "purchaseUrl" | "datasheetUrl" | "memo" | "tags" | "createdAt" | "updatedAt" | "archived" | "actions" | null;
   label: string;
   sortOrder: number;
   isVisible: boolean;

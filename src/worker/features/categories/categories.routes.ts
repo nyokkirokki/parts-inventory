@@ -7,7 +7,7 @@ import type { Env } from "../../types";
 import { slugify } from "../../utils";
 import { PartsRepository } from "../parts/parts.repository";
 import { CategoriesRepository } from "./categories.repository";
-import { attributeDefinitionSchema, categoryListHeaderSchema, categoryWriteSchema } from "./categories.schemas";
+import { attributeDefinitionSchema, categoryConfigurationSchema, categoryListHeaderSchema, categoryWriteSchema } from "./categories.schemas";
 
 export const categoriesRoutes = new Hono<Env>();
 
@@ -105,6 +105,7 @@ categoriesRoutes.put("/:id/headers", async (c) => {
     return c.json({ data: { ok: true } });
   } catch (error) {
     console.error("Failed to update headers:", error);
+    if (error instanceof AppError) throw error;
     if (error instanceof Error && error.message.includes("FOREIGN KEY constraint failed")) {
       throw new AppError(
         "FK_CONSTRAINT",
@@ -116,5 +117,21 @@ categoriesRoutes.put("/:id/headers", async (c) => {
       throw new AppError("DB_ERROR", `ヘッダーの保存中にエラーが発生しました。`, 500);
     }
     throw error;
+  }
+});
+
+categoriesRoutes.put("/:id/configuration", async (c) => {
+  const id = Number(c.req.param("id"));
+  const input = categoryConfigurationSchema.parse(await parseJsonBody(c));
+  const repository = new CategoriesRepository(getDb(c.env));
+  try {
+    await repository.updateConfiguration(id, input);
+    return c.json({ data: { ok: true } });
+  } catch (error) {
+    if (error instanceof AppError) {
+      return c.json({ error: { code: error.code, message: error.message } }, error.status as 400);
+    }
+    console.error("Failed to save category configuration:", error);
+    return c.json({ error: { code: "DB_ERROR", message: "カテゴリ設定の保存に失敗しました。変更は保存されませんでした。" } }, 500);
   }
 });

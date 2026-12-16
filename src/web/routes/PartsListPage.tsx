@@ -7,6 +7,7 @@ import { Skeleton } from "../components/ui/Skeleton";
 import { apiClient, type BulkUpdatePartsInput } from "../lib/api-client";
 import { getColumnOrderScope, getStoredColumnOrder, getStoredHiddenColumns, hasStoredHiddenColumns, removeStoredColumnOrder, setStoredColumnOrder, setStoredHiddenColumns } from "../lib/column-order-storage";
 import { formatCategoryPath, formatDate, formatPrice } from "../lib/format";
+import { resolveSpecColumnValue } from "../lib/spec-column-value";
 import { clampPartsPage, clearMixedCategorySpecFilters, clearSearchParamValues, toggleSearchParamValue } from "../lib/url-filters";
 
 type SortDirection = "asc" | "desc";
@@ -21,6 +22,7 @@ type SortState = {
 // サーバー側で全体ソートをサポートする列。これ以外（attr_xxx 等）のみクライアント側で補助ソートする。
 const SERVER_SORT_KEYS = new Set([
   "modelNumber",
+  "name",
   "manufacturer",
   "categoryName",
   "status",
@@ -290,7 +292,7 @@ export function PartsListPage() {
   const columnOrderScope = useMemo(() => getColumnOrderScope(selectedCategoryId), [selectedCategoryId]);
   const [columnOrder, setColumnOrder] = useState<ColumnKey[]>(() => dedupeKeys(getStoredColumnOrder(columnOrderScope) ?? []));
   const [hiddenColumns, setHiddenColumns] = useState<ColumnKey[]>(() =>
-    hasStoredHiddenColumns(columnOrderScope) ? getStoredHiddenColumns(columnOrderScope) : DEFAULT_HIDDEN_COLUMNS,
+    hasStoredHiddenColumns(columnOrderScope) ? getStoredHiddenColumns(columnOrderScope) : selectedCategoryId ? [] : DEFAULT_HIDDEN_COLUMNS,
   );
   const [draggingColumn, setDraggingColumn] = useState<ColumnKey | null>(null);
   const [showColumnSettings, setShowColumnSettings] = useState(false);
@@ -363,12 +365,14 @@ export function PartsListPage() {
   useEffect(() => {
     setColumnOrder(dedupeKeys(getStoredColumnOrder(columnOrderScope) ?? []));
     setHiddenColumns(
-      hasStoredHiddenColumns(columnOrderScope) ? getStoredHiddenColumns(columnOrderScope) : DEFAULT_HIDDEN_COLUMNS,
+      hasStoredHiddenColumns(columnOrderScope) ? getStoredHiddenColumns(columnOrderScope) : selectedCategoryId ? [] : DEFAULT_HIDDEN_COLUMNS,
     );
-  }, [columnOrderScope]);
+  }, [columnOrderScope, selectedCategoryId]);
 
   useEffect(() => {
     setShowLowStockOnly(searchParams.get("stockStatus") === "low_stock");
+    setSelectedIds(new Set());
+    setIsBulkEditing(false);
   }, [searchParams]);
 
   const selectedTagIds = searchParams.getAll("tagId");
@@ -684,6 +688,12 @@ export function PartsListPage() {
     // Map custom headers to ColumnDefinitions
     const configured = customHeaders.filter((header) => header.isVisible && header.fieldKey !== "archived").map((header): ColumnDefinition => {
       if (header.fieldKey) {
+        if (header.fieldKey === "name") {
+          return { key: "name", label: header.label, sortable: true, type: "string",
+            width: "w-64", visibleOnMobile: false,
+            render: (part) => <Link to={`/parts/${part.id}`} className="text-app-link hover:underline">{part.name || part.modelNumber}</Link>,
+            sortValue: (part) => part.name };
+        }
         const found = defaultColumns.find((c) => c.key === header.fieldKey);
         if (found) return { ...found, label: header.label };
       }
@@ -693,18 +703,12 @@ export function PartsListPage() {
         return {
           key: mixedCategory ? `mixed_attr_${ad.id}` : `attr_${ad.key}`,
           label: header.label,
-          sortable: !mixedCategory,
+          sortable: true,
           type: ad.dataType === "number" ? "number" : "string",
           width: "w-32",
           visibleOnMobile: false,
-          render: (part) => {
-            const val = part.attributeValues?.find((v) => v.attributeDefinitionId === ad.id);
-            return val?.displayValue || "-";
-          },
-          sortValue: (part) => {
-            const val = part.attributeValues?.find((v) => v.attributeDefinitionId === ad.id);
-            return ad.dataType === "number" ? val?.valueNumber : val?.valueText;
-          },
+          render: (part) => resolveSpecColumnValue(part, ad, mixedCategory)?.display ?? "-",
+          sortValue: (part) => resolveSpecColumnValue(part, ad, mixedCategory)?.sort,
         };
       }
 
@@ -743,7 +747,7 @@ export function PartsListPage() {
   const sortedParts = useMemo(() => {
     if (!sortState.key || !sortState.direction) return filteredParts;
     // サーバーが全体ソート済みの列はサーバー順をそのまま信頼する。
-    if (SERVER_SORT_KEYS.has(sortState.key)) return filteredParts;
+    if (SERVER_SORT_KEYS.has(sortState.key) || (selectedCategoryId && /^(?:mixed_)?attr_/.test(sortState.key))) return filteredParts;
     const column = columns.find((item) => item.key === sortState.key);
     if (!column) return filteredParts;
 
@@ -752,6 +756,11 @@ export function PartsListPage() {
       const left = column.sortValue(a);
       const right = column.sortValue(b);
       let result = 0;
+      // Keep genuinely missing specification values last in either direction.
+      if (/^(?:mixed_)?attr_/.test(column.key)) {
+        const missing = (v: unknown) => v == null || v === "";
+        if (missing(left) || missing(right)) return Number(missing(left)) - Number(missing(right));
+      }
 
       if (column.type === "number") {
         result = Number(left ?? 0) - Number(right ?? 0);
@@ -771,7 +780,7 @@ export function PartsListPage() {
 
       return sortState.direction === "asc" ? result : -result;
     });
-  }, [columns, filteredParts, sortState]);
+  }, [columns, filteredParts, sortState, selectedCategoryId]);
 
   function toggleSelectAll() {
     if (selectedIds.size === sortedParts.length) {
@@ -789,13 +798,13 @@ export function PartsListPage() {
   }
 
   async function bulkArchive() {
-    if (selectedIds.size === 0) return;
+    if (isLoading || selectedIds.size === 0) return;
     if (!confirm(`選択された ${selectedIds.size} 件の部品をアーカイブしますか？`)) return;
     await runMutation(() => apiClient.bulkArchiveParts([...selectedIds]), "一括アーカイブに失敗しました。");
   }
 
   async function bulkUpdate(data: BulkUpdatePartsInput) {
-    if (selectedIds.size === 0) return;
+    if (isLoading || selectedIds.size === 0) return;
     if (await runMutation(() => apiClient.bulkUpdateParts([...selectedIds], data), "一括編集に失敗しました。")) setIsBulkEditing(false);
   }
 
@@ -818,7 +827,7 @@ export function PartsListPage() {
     else next.delete(key);
     if (key === "categoryId") {
       next.delete("attrs");
-      if (next.get("sort")?.startsWith("attr_")) { next.delete("sort"); next.delete("direction"); }
+      if (/^(?:mixed_)?attr_/.test(next.get("sort") ?? "")) { next.delete("sort"); next.delete("direction"); }
     }
     next.delete("page");
     setSearchParams(next);
@@ -879,9 +888,10 @@ export function PartsListPage() {
 
   function resetColumnSettings() {
     removeStoredColumnOrder(columnOrderScope);
-    setStoredHiddenColumns(columnOrderScope, DEFAULT_HIDDEN_COLUMNS);
+    const defaults = selectedCategoryId ? [] : DEFAULT_HIDDEN_COLUMNS;
+    setStoredHiddenColumns(columnOrderScope, defaults);
     setColumnOrder([]);
-    setHiddenColumns(DEFAULT_HIDDEN_COLUMNS);
+    setHiddenColumns(defaults);
     setColumnWidths({});
   }
 

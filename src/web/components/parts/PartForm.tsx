@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import type { AttributeDefinition, Category, PartAttribute, PartDetail, PartStatus, PartWriteInput, Tag } from "@shared/types";
 import { Field, inputClass } from "../ui/Field";
 import { apiClient } from "../../lib/api-client";
+import { readPartAttributes } from "@shared/part-attributes";
 
 type PartFormProps = {
   categories: Category[];
@@ -36,65 +37,58 @@ export function PartForm({ categories, tags, statuses, initialPart, onSubmit }: 
   const [datasheetUrl, setDatasheetUrl] = useState(initialPart?.datasheetUrl ?? "");
   const [memo, setMemo] = useState(initialPart?.memo ?? "");
   const [lowStockThreshold, setLowStockThreshold] = useState(String(initialPart?.lowStockThreshold ?? 0));
-  const [attributes, setAttributes] = useState<PartAttribute[]>(initialPart?.attributes ?? [emptyAttribute]);
+  const [attributes, setAttributes] = useState<PartAttribute[]>(initialPart ? readPartAttributes(initialPart) : [emptyAttribute]);
   const [selectedTagIds, setSelectedTagIds] = useState<number[]>(initialPart?.tags.map((tag) => tag.id) ?? []);
   const [newTags, setNewTags] = useState("");
   const [alternatives, setAlternatives] = useState<string[]>(initialPart?.alternatives?.map((a) => a.text) ?? []);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [draftError, setDraftError] = useState("");
 
   // Category attribute definitions
   const [attrDefs, setAttrDefs] = useState<AttributeDefinition[]>([]);
-  const [definedValues, setDefinedValues] = useState<Record<string, { value: string; unit: string }>>({});
+  const [loadedCategoryId, setLoadedCategoryId] = useState<number | null>(null);
+  const [attributeError, setAttributeError] = useState("");
+  const [retryDefinitions, setRetryDefinitions] = useState(0);
+  const definitionsReady = loadedCategoryId === categoryId;
+  const definedKeys = new Set(attrDefs.map(d => d.key));
 
   useEffect(() => {
     if (!categoryId && categories[0]) setCategoryId(categories[0].id);
   }, [categories, categoryId]);
 
-  // Fetch attribute definitions when category changes
+  // Keep a single draft keyed by attribute key. Changing category never resets
+  // the values; fields not defined in the new category remain free attributes.
   useEffect(() => {
     let active = true;
-    if (!categoryId) {
-      setAttrDefs([]);
-      setDefinedValues({});
-      return () => { active = false; };
-    }
-    apiClient.listCategoryAttributes(categoryId).then((defs) => {
+    setLoadedCategoryId(null);
+    setAttributeError("");
+    setAttrDefs([]);
+    if (categoryId) apiClient.listCategoryAttributes(categoryId).then(defs => {
       if (!active) return;
       setAttrDefs(defs);
-      // Initialize defined values from existing part attributes (for edit mode)
-      const existingAttrs = initialPart?.attributes ?? [];
-      const initial: Record<string, { value: string; unit: string }> = {};
-      for (const def of defs) {
-        const existing = existingAttrs.find((a) => a.key === def.key);
-        initial[def.key] = {
-          value: existing?.value ?? "",
-          unit: existing?.unit ?? def.unit ?? "",
-        };
-      }
-      setDefinedValues(initial);
+      setLoadedCategoryId(categoryId);
     }).catch(() => {
-      if (active) setAttrDefs([]);
+      if (active) setAttributeError("仕様項目の取得に失敗しました。入力値を保持しています。再取得してください。");
     });
     return () => { active = false; };
-  }, [categoryId, initialPart]);
+  }, [categoryId, retryDefinitions]);
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
+    if (!definitionsReady || isSubmitting) return;
+    setDraftError("");
+    const draft = attributes.filter(a => a.key.trim() && a.value.trim());
+    if (new Set(draft.map(a => a.key.trim())).size !== draft.length) {
+      setDraftError("仕様項目のキーが重複しています。重複を解消してから保存してください。");
+      return;
+    }
     setIsSubmitting(true);
     try {
-      // Merge defined attribute values with free-form attributes
-      const definedAttrs: PartAttribute[] = attrDefs
-        .filter((def) => definedValues[def.key]?.value)
-        .map((def) => ({
-          key: def.key,
-          label: def.label,
-          value: definedValues[def.key].value,
-          unit: definedValues[def.key].unit || def.unit || "",
-        }));
-
-      // Free-form attributes (exclude keys already covered by definitions)
-      const definedKeys = new Set(attrDefs.map((d) => d.key));
-      const freeAttrs = attributes.filter((a) => a.key && a.value && !definedKeys.has(a.key));
+      const submittedAttributes = draft.map(a => {
+        const key = a.key.trim(), def = attrDefs.find(d => d.key === key);
+        return {key,label:def?.label ?? a.label,value:a.value,unit:a.unit ?? def?.unit ?? "",
+          normalizedValue:a.normalizedValue};
+      });
 
       await onSubmit({
         categoryId,
@@ -112,7 +106,7 @@ export function PartForm({ categories, tags, statuses, initialPart, onSubmit }: 
         memo,
         lowStockThreshold: numericValue(lowStockThreshold),
         statusId: statusId === "" ? null : statusId,
-        attributes: [...definedAttrs, ...freeAttrs],
+        attributes: submittedAttributes,
         tagIds: selectedTagIds,
         tagNames: newTags.split(",").map((tag) => tag.trim()).filter(Boolean),
         alternatives: alternatives.map((s) => s.trim()).filter(Boolean),
@@ -123,14 +117,15 @@ export function PartForm({ categories, tags, statuses, initialPart, onSubmit }: 
   }
 
   function updateAttribute(index: number, patch: Partial<PartAttribute>) {
-    setAttributes((current) => current.map((attribute, i) => (i === index ? { ...attribute, ...patch } : attribute)));
+    setAttributes((current) => current.map((attribute, i) => (i === index ? { ...attribute, ...patch, normalizedValue: undefined } : attribute)));
   }
 
-  function updateDefinedValue(key: string, patch: Partial<{ value: string; unit: string }>) {
-    setDefinedValues((current) => ({
-      ...current,
-      [key]: { ...current[key], ...patch },
-    }));
+  function updateDefinedValue(def: AttributeDefinition, patch: Partial<PartAttribute>) {
+    setAttributes(current => {
+      const i = current.findIndex(a => a.key === def.key);
+      if (i >= 0) return current.map((a,j) => j === i ? {...a,...patch,normalizedValue:undefined} : a);
+      return [...current,{key:def.key,label:def.label,value:"",unit:def.unit ?? "",...patch}];
+    });
   }
 
   return (
@@ -207,7 +202,10 @@ export function PartForm({ categories, tags, statuses, initialPart, onSubmit }: 
       <section className="grid gap-3 rounded-md border border-slate-200 bg-white p-4">
         <h2 className="font-semibold text-slate-950">仕様・電気的特性</h2>
 
-        {attrDefs.length > 0 && (
+        {!definitionsReady && <p role="status" className="text-sm text-slate-500">仕様項目を取得中、または再取得待ちです。</p>}
+        {draftError && <p role="alert" className="text-sm text-app-danger">{draftError}</p>}
+        {attributeError && <div role="alert" className="text-sm text-app-danger">{attributeError} <button type="button" className="underline" onClick={() => setRetryDefinitions(n=>n+1)}>再取得</button></div>}
+        {definitionsReady && attrDefs.length > 0 && (
           <div className="grid gap-2">
             {attrDefs.map((def) => (
               <div key={def.key} className="grid gap-2 sm:grid-cols-3">
@@ -220,14 +218,14 @@ export function PartForm({ categories, tags, statuses, initialPart, onSubmit }: 
                   type={def.dataType === "number" ? "number" : "text"}
                   step={def.dataType === "number" ? "any" : undefined}
                   placeholder={`値を入力`}
-                  value={definedValues[def.key]?.value ?? ""}
-                  onChange={(e) => updateDefinedValue(def.key, { value: e.target.value })}
+                  value={attributes.find(a=>a.key===def.key)?.value ?? ""}
+                  onChange={(e) => updateDefinedValue(def, { value: e.target.value })}
                 />
                 <input
                   className={inputClass}
                   placeholder="単位"
-                  value={definedValues[def.key]?.unit ?? ""}
-                  onChange={(e) => updateDefinedValue(def.key, { unit: e.target.value })}
+                  value={attributes.find(a=>a.key===def.key)?.unit ?? def.unit ?? ""}
+                  onChange={(e) => updateDefinedValue(def, { unit: e.target.value })}
                 />
               </div>
             ))}
@@ -240,7 +238,7 @@ export function PartForm({ categories, tags, statuses, initialPart, onSubmit }: 
           </div>
         )}
 
-        {attributes.map((attribute, index) => (
+        {attributes.map((attribute, index) => definedKeys.has(attribute.key) ? null : (
           <AttributeRow
             key={index}
             attribute={attribute}
@@ -293,7 +291,7 @@ export function PartForm({ categories, tags, statuses, initialPart, onSubmit }: 
         </button>
       </section>
 
-      <button disabled={isSubmitting} className="rounded-md bg-slate-900 px-4 py-3 font-medium text-white disabled:opacity-60">
+      <button disabled={isSubmitting || !definitionsReady} className="rounded-md bg-slate-900 px-4 py-3 font-medium text-white disabled:opacity-60">
         保存
       </button>
     </form>
