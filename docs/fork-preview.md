@@ -1,0 +1,14 @@
+# Authorized fork preview
+
+Merge this infrastructure-only change into upstream main first. The default-branch issue_comment workflow then accepts only GitHub user s-soya2421 (numeric ID 214680719), on PRs authored by that account from its exact parts-inventory fork into upstream main. No pull_request_target or write access grant is needed. Re-runs are rejected; comment again.
+
+## Owner setup
+- Keep the four existing environment secrets in preview. Use a narrowly scoped Cloudflare account token (Workers Scripts Edit, D1 Edit), and preview-only Basic credentials. Never use production credentials.
+- Configure Required reviewers (owner or independent trusted maintainer), restrict deployment branches to main, disable administrator bypass when available. The owner retains control of cloud credentials. Do not enable if environment protection is unavailable and the risk is unacceptable.
+- Set repository variable ENABLE_PR_PREVIEWS=true only after merging/reviewing this workflow.
+- Basic authentication limits viewers to whoever has the password; it is not GitHub identity verification. To allow only a particular person by identity, configure Cloudflare Access separately and verify the smoke-test access path before enabling. Do not share credentials publicly.
+
+## Use
+On an open non-draft PR, s-soya2421 comments `/preview deploy <full 40-character head SHA>`. No automatic redeploy on push; comment with new SHA. The workflow validates identity, exact fork, base, state, and SHA twice. The unprivileged build runs on a separate GitHub-hosted runner with no Cloudflare secrets, read-only contents, no persisted checkout credentials, and no shared dependency cache. The protected deployment job checks out only main at the workflow commit, installs trusted locked tools (no lifecycle scripts), treats the bundle, assets and SQL as data, generates independent config with no_bundle and ignore-base-config, and binds only the PR-specific D1. It never executes the fork's package scripts with Cloudflare credentials. The deployed Worker itself can access preview runtime credentials, so review the exact code before approving. The URL and exact SHA are posted after authenticated smoke checks. If the PR changes during deployment, the URL is still for the explicitly requested SHA; comment again to update.
+
+After use or PR close, s-soya2421 comments `/preview cleanup`. Cleanup uses trusted main code, exact names and preview/D1 IDs; it does not execute fork code. Cleanup is intentionally manual (no privileged pull_request_target on close); do not leave test resources indefinitely. Disable the variable to stop new requests; clean up first. Real Cloudflare deployment, bundle compatibility, and owner protection are not yet verified. Never merge the feature PR before its preview has been tested.
