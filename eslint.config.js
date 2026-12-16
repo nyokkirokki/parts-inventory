@@ -32,7 +32,7 @@ export default tseslint.config(
 
   // Worker / Node / tests / scripts
   {
-    files: ["src/worker/**/*.ts", "tests/**/*.ts", "scripts/**/*.js", "scripts/pr-preview*.mjs", "*.config.ts"],
+    files: ["src/worker/**/*.ts", "tests/**/*.ts", "scripts/**/*.js", "*.config.ts"],
     languageOptions: {
       globals: { ...globals.node, ...globals.worker },
     },
