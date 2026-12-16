@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { PartsSearchInput } from "../../src/web/components/parts/PartsSearchInput";
+
+afterEach(cleanup);
 
 describe("PartsSearchInput", () => {
   it("commits Japanese input only after IME composition ends", () => {

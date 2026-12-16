@@ -20,3 +20,7 @@ export function isWarehouseLabPath(pathname: string): boolean {
     path = decoded;
   }
 }
+
+export function isWarehouseEnabled(value: unknown): boolean {
+  return value === "true";
+}

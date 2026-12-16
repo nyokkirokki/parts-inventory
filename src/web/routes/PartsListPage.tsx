@@ -342,14 +342,15 @@ export function PartsListPage() {
           setSearchParams(clamped, { replace: true });
           return;
         }
+        // The selected category owns its list configuration, even when its
+        // inventory includes descendants. Never merge other categories' headers.
+        const headers = categoryId ? await apiClient.listCategoryHeaders(Number(categoryId)) : [];
+        if (cancelled) return;
         setParts(partData.items);
         setTotalCount(partData.total);
         setCategories(categoryData);
-        const ids = categoryId ? [Number(categoryId), ...children.map((c) => c.id)] : [];
-        const headerGroups = await Promise.all(ids.map((id) => apiClient.listCategoryHeaders(id)));
-        if (cancelled) return;
         setMixedCategory(mixed);
-        setCustomHeaders(headerGroups.flat());
+        setCustomHeaders(headers);
       } catch (err) {
         if (!cancelled) setError(err instanceof Error ? err.message : "一覧の取得に失敗しました。");
       } finally {
@@ -681,7 +682,7 @@ export function PartsListPage() {
     }
 
     // Map custom headers to ColumnDefinitions
-    const configured = customHeaders.filter((header) => header.fieldKey !== "archived" && (!mixedCategory || header.attributeDefinition != null)).map((header): ColumnDefinition => {
+    const configured = customHeaders.filter((header) => header.isVisible && header.fieldKey !== "archived").map((header): ColumnDefinition => {
       if (header.fieldKey) {
         const found = defaultColumns.find((c) => c.key === header.fieldKey);
         if (found) return { ...found, label: header.label };
@@ -691,7 +692,7 @@ export function PartsListPage() {
         const ad = header.attributeDefinition;
         return {
           key: mixedCategory ? `mixed_attr_${ad.id}` : `attr_${ad.key}`,
-          label: mixedCategory ? `${categories.find((c) => c.id === header.categoryId)?.name ?? ""} / ${header.label}` : header.label,
+          label: header.label,
           sortable: !mixedCategory,
           type: ad.dataType === "number" ? "number" : "string",
           width: "w-32",
@@ -718,10 +719,9 @@ export function PartsListPage() {
         sortValue: () => "",
       };
     });
-    if (mixedCategory) return [...defaultColumns, ...configured];
     if (!configured.some((column) => column.key === "actions")) configured.push(defaultColumns.find((column) => column.key === "actions")!);
     return configured;
-  }, [customHeaders, mixedCategory, categories, sortByKey, archivePart, restorePart, permanentlyDeletePart, duplicatePart]);
+  }, [customHeaders, mixedCategory, sortByKey, archivePart, restorePart, permanentlyDeletePart, duplicatePart]);
 
   const orderedColumns = useMemo(() => {
     const defaultKeys = dedupeKeys(columns.map((column) => column.key));
@@ -1034,7 +1034,7 @@ export function PartsListPage() {
             </label>
             <button className="btn" onClick={() => setShowColumnSettings((current) => !current)}>表示列</button>
           </div>
-          {mixedCategory && <p className="mt-2 text-xs text-slate-500">親カテゴリでは共通列と各カテゴリの設定済み仕様列を表示します。仕様条件の絞り込みは個別カテゴリを選択してください。</p>}
+          {mixedCategory && <p className="mt-2 text-xs text-slate-500">親カテゴリ配下の部品を、選択中の親カテゴリの表示列設定で表示します。仕様条件の絞り込みは個別カテゴリを選択してください。</p>}
           {!mixedCategory && searchParams.get("categoryId") && customHeaders.some(h => h.attributeDefinition) && (
             <div className="mt-2 flex flex-wrap items-center gap-2 rounded border border-slate-200 bg-slate-50 p-2 text-xs">
               <span className="font-medium text-slate-700">仕様フィルタ:</span>

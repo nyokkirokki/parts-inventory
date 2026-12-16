@@ -64,3 +64,25 @@ describe("warehouse experiment server-side kill switch", () => {
     expect(fetch).toHaveBeenCalledTimes(3);
   });
 });
+
+describe("warehouse navigation status", () => {
+  it.each([undefined, "", "false", "TRUE", "1", "true"])("reports only the exact enabled state for %s", async flag => {
+    const client = createTestClient({ WAREHOUSE_3D_ENABLED: flag });
+    const result = await client.request("/api/experiments/warehouse-3d");
+    expect(result.response.status).toBe(200);
+    expect(result.body).toEqual({ enabled: flag === "true" });
+    expect(result.response.headers.get("cache-control")).toBe("no-store");
+    expect(result.response.headers.get("content-security-policy")).toBeTruthy();
+  });
+  it.each([undefined, "true"])("does not disclose status without authentication (%s)", async flag => {
+    const client = createTestClient({ WAREHOUSE_3D_ENABLED: flag });
+    expect((await client.raw("/api/experiments/warehouse-3d", { headers: { authorization: "" } })).status).toBe(401);
+  });
+  it("cannot enable assets through query strings or client headers", async () => {
+    const assets = mockAssets();
+    const client = createTestClient({ ASSETS: assets.binding });
+    expect((await client.request("/api/experiments/warehouse-3d?enabled=true")).body).toEqual({ enabled: false });
+    expect((await client.raw("/labs/warehouse-3d/index.html?enabled=true", { headers: { "x-warehouse-3d-enabled": "true" } })).status).toBe(404);
+    expect(assets.fetch).not.toHaveBeenCalled();
+  });
+});
