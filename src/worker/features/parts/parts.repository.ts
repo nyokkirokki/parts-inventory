@@ -84,7 +84,7 @@ export class PartsRepository {
     }
 
     if (filters.categoryId) {
-      conditions.push("(p.category_id = ? OR p.category_id IN (SELECT id FROM categories WHERE parent_id = ?))");
+      conditions.push("p.category_id IN (SELECT ? UNION ALL SELECT id FROM categories WHERE parent_id = ?)");
       params.push(filters.categoryId, filters.categoryId);
     }
     if (filters.categorySlug) {
@@ -192,6 +192,15 @@ export class PartsRepository {
       : `(s.id IS NULL), s.sort_order ASC, s.name COLLATE NOCASE ASC, p.name COLLATE NOCASE ASC, p.model_number COLLATE NOCASE ASC, p.id DESC`;
   }
 
+  // Count/stats do not project display fields. Only keyword search references
+  // the optional parent/location joins; retain the inner category join to
+  // preserve the same row set as the list even if legacy data has orphan rows.
+  private aggregateJoins(filters: PartListFilters): string {
+    return `JOIN categories c ON c.id = p.category_id${filters.keyword ? `
+         LEFT JOIN categories parent ON parent.id = c.parent_id
+         LEFT JOIN locations l ON l.id = p.location_id` : ""}`;
+  }
+
   async list(filters: PartListFilters): Promise<{ items: PartSummary[]; total: number }> {
     const { where, params } = this.buildWhereClause(filters);
 
@@ -199,10 +208,7 @@ export class PartsRepository {
       .prepare(
         `SELECT COUNT(*) AS cnt
          FROM parts p
-         JOIN categories c ON c.id = p.category_id
-         LEFT JOIN categories parent ON parent.id = c.parent_id
-         LEFT JOIN locations l ON l.id = p.location_id
-         LEFT JOIN part_statuses s ON s.id = p.status_id
+         ${this.aggregateJoins(filters)}
          WHERE ${where}`,
       )
       .bind(...params)
@@ -280,10 +286,7 @@ export class PartsRepository {
            COUNT(*) AS cnt,
            COALESCE(SUM(CASE WHEN p.price IS NOT NULL THEN 1 ELSE 0 END), 0) AS valued_count
          FROM parts p
-         JOIN categories c ON c.id = p.category_id
-         LEFT JOIN categories parent ON parent.id = c.parent_id
-         LEFT JOIN locations l ON l.id = p.location_id
-         LEFT JOIN part_statuses s ON s.id = p.status_id
+         ${this.aggregateJoins(filters)}
          WHERE ${where}`,
       )
       .bind(...params)
@@ -305,18 +308,21 @@ export class PartsRepository {
        LEFT JOIN part_statuses s ON s.id = p.status_id
        WHERE ${where}`;
 
-    const [totalsRow, byCategory, byStatus, byManufacturer, byLocation, topValueParts, healthRow, monthly, yearly] = await Promise.all([
+    const [totalsRow, byCategory, byStatus, byManufacturer, byLocation, topValueParts, monthly, yearly] = await Promise.all([
       this.db
         .prepare(
           `SELECT
              COALESCE(SUM(CASE WHEN p.price IS NOT NULL THEN p.price * p.stock_quantity ELSE 0 END), 0) AS total_value,
              COALESCE(SUM(p.stock_quantity), 0) AS total_stock,
              COUNT(*) AS cnt,
-             COALESCE(SUM(CASE WHEN p.price IS NOT NULL THEN 1 ELSE 0 END), 0) AS valued_count
+             COALESCE(SUM(CASE WHEN p.price IS NOT NULL THEN 1 ELSE 0 END), 0) AS valued_count,
+             COALESCE(SUM(CASE WHEN p.stock_quantity = 0 THEN 1 ELSE 0 END), 0) AS out_cnt,
+             COALESCE(SUM(CASE WHEN p.stock_quantity > 0 AND p.low_stock_threshold > 0 AND p.stock_quantity <= p.low_stock_threshold THEN 1 ELSE 0 END), 0) AS low_cnt,
+             COALESCE(SUM(CASE WHEN p.stock_quantity > 0 AND NOT (p.low_stock_threshold > 0 AND p.stock_quantity <= p.low_stock_threshold) THEN 1 ELSE 0 END), 0) AS healthy_cnt
            ${from}`,
         )
         .bind(...params)
-        .first<{ total_value: number; total_stock: number; cnt: number; valued_count: number }>(),
+        .first<{ total_value: number; total_stock: number; cnt: number; valued_count: number; out_cnt: number; low_cnt: number; healthy_cnt: number }>(),
       this.db
         .prepare(
           `SELECT c.name AS name, COUNT(*) AS cnt,
@@ -375,16 +381,6 @@ export class PartsRepository {
         .all<{ id: number; model_number: string; price: number; stock: number; value: number }>(),
       this.db
         .prepare(
-          `SELECT
-             COALESCE(SUM(CASE WHEN p.stock_quantity = 0 THEN 1 ELSE 0 END), 0) AS out_cnt,
-             COALESCE(SUM(CASE WHEN p.stock_quantity > 0 AND p.low_stock_threshold > 0 AND p.stock_quantity <= p.low_stock_threshold THEN 1 ELSE 0 END), 0) AS low_cnt,
-             COALESCE(SUM(CASE WHEN p.stock_quantity > 0 AND NOT (p.low_stock_threshold > 0 AND p.stock_quantity <= p.low_stock_threshold) THEN 1 ELSE 0 END), 0) AS healthy_cnt
-           ${from}`,
-        )
-        .bind(...params)
-        .first<{ out_cnt: number; low_cnt: number; healthy_cnt: number }>(),
-      this.db
-        .prepare(
           `SELECT strftime('%Y-%m', p.created_at) AS month, COUNT(*) AS cnt
            ${from}
            GROUP BY month
@@ -416,7 +412,7 @@ export class PartsRepository {
       byManufacturer: byManufacturer.results.map((r) => ({ name: r.name, count: r.cnt })),
       byLocation: byLocation.results.map((r) => ({ name: r.name, count: r.cnt })),
       topValueParts: topValueParts.results.map((r) => ({ id: r.id, modelNumber: r.model_number, price: r.price, stock: r.stock, value: r.value })),
-      stockHealth: { healthy: healthRow?.healthy_cnt ?? 0, low: healthRow?.low_cnt ?? 0, out: healthRow?.out_cnt ?? 0 },
+      stockHealth: { healthy: totalsRow?.healthy_cnt ?? 0, low: totalsRow?.low_cnt ?? 0, out: totalsRow?.out_cnt ?? 0 },
       monthlyAdditions: monthly.results.map((r) => ({ month: r.month, count: r.cnt })),
       yearlyAdditions: yearly.results.map((r) => ({ year: r.year, count: r.cnt })).reverse(),
     };
