@@ -133,3 +133,17 @@ describe("bodyless DELETE compatibility", () => {
     expect(new Headers(init.headers).get("content-type")).toBe("application/json");
   });
 });
+
+
+describe("aggregate request cache", () => {
+  it.each(["getPartsStats", "getPartsAnalytics"] as const)("%s reuses cache across pages and sorting, but not filters", async (method) => {
+    fetchMock.mockResolvedValue(jsonResponse({ count: 2 }));
+    const first = new URLSearchParams("categoryId=3&page=1&pageSize=50&sort=name&direction=asc");
+    await apiClient[method](first);
+    await apiClient[method](new URLSearchParams("categoryId=3&page=2&pageSize=100&sort=price&direction=desc"));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(first.get("page")).toBe("1");
+    await apiClient[method](new URLSearchParams("categoryId=4"));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});

@@ -47,6 +47,14 @@ function ttlFor(pathname: string): number {
   return DEFAULT_TTL_MS;
 }
 
+// Aggregate endpoints ignore ordering and pagination. Keep their cache keys
+// stable while users navigate pages or change the list sort.
+function aggregateSearchParams(search: URLSearchParams): URLSearchParams {
+  const filters = new URLSearchParams(search);
+  for (const key of ["sort", "direction", "page", "pageSize"]) filters.delete(key);
+  return filters;
+}
+
 function pathnameOf(path: string): string {
   const i = path.indexOf("?");
   return i < 0 ? path : path.slice(0, i);
@@ -337,11 +345,12 @@ export const apiClient = {
     return request<{ deleted: number; restored: number; failed: number }>(`/api/import/batches/${id}/revert`, { method: "POST", body: "{}" });
   },
   getPartsStats(search: URLSearchParams) {
+    const filters = aggregateSearchParams(search);
     return request<{ totalValue: number; totalStock: number; count: number; valuedCount: number }>(
-      `/api/parts/stats?${search.toString()}`,
+      `/api/parts/stats?${filters.toString()}`,
     );
   },
   getPartsAnalytics(search: URLSearchParams) {
-    return request<PartsAnalytics>(`/api/parts/analytics?${search.toString()}`);
+    return request<PartsAnalytics>(`/api/parts/analytics?${aggregateSearchParams(search).toString()}`);
   },
 };

@@ -10,12 +10,26 @@ export class CategoriesRepository {
   async list(): Promise<Category[]> {
     const { results } = await this.db
       .prepare(
-        `SELECT c.*,
-          COUNT(p.id) AS part_count,
-          SUM(CASE WHEN p.stock_quantity = 0 AND p.archived_at IS NULL THEN 1 ELSE 0 END) AS out_of_stock_count,
-          SUM(CASE WHEN p.stock_quantity <= p.low_stock_threshold AND p.low_stock_threshold > 0 AND p.archived_at IS NULL THEN 1 ELSE 0 END) AS low_stock_count
+        `WITH part_stats AS (
+           SELECT category_id, COUNT(id) AS part_count,
+             SUM(CASE WHEN stock_quantity = 0 THEN 1 ELSE 0 END) AS out_of_stock_count,
+             SUM(CASE WHEN stock_quantity <= low_stock_threshold AND low_stock_threshold > 0 THEN 1 ELSE 0 END) AS low_stock_count
+           FROM parts
+           WHERE archived_at IS NULL
+           GROUP BY category_id
+         ),
+         category_map AS (
+           SELECT id AS target_id, id AS source_id FROM categories
+           UNION
+           SELECT parent_id, id FROM categories WHERE parent_id IS NOT NULL
+         )
+         SELECT c.*,
+           COALESCE(SUM(ps.part_count), 0) AS part_count,
+           COALESCE(SUM(ps.out_of_stock_count), 0) AS out_of_stock_count,
+           COALESCE(SUM(ps.low_stock_count), 0) AS low_stock_count
          FROM categories c
-         LEFT JOIN parts p ON (p.category_id = c.id OR p.category_id IN (SELECT child.id FROM categories child WHERE child.parent_id = c.id)) AND p.archived_at IS NULL
+         LEFT JOIN category_map cm ON cm.target_id = c.id
+         LEFT JOIN part_stats ps ON ps.category_id = cm.source_id
          GROUP BY c.id
          ORDER BY c.sort_order, c.name COLLATE NOCASE`,
       )
