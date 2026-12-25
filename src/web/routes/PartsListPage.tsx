@@ -1,3 +1,4 @@
+import { SpecText } from "../components/parts/SpecText";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import type { Category, CategoryListHeader, PartStatus, PartSummary, Tag } from "@shared/types";
@@ -709,7 +710,7 @@ export function PartsListPage() {
           type: quantity(ad.key) || ad.dataType === "number" ? "number" : "string",
           width: "w-32",
           visibleOnMobile: false,
-          render: (part) => resolveSpecColumnValue(part, ad, mixedCategory)?.display ?? "-",
+          render: (part) => <SpecText text={resolveSpecColumnValue(part, ad, mixedCategory)?.display ?? "-"} />,
           sortValue: (part) => resolveSpecColumnValue(part, ad, mixedCategory)?.sort,
         };
       }

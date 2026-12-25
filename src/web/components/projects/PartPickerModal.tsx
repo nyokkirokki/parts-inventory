@@ -1,3 +1,4 @@
+import { SpecText } from "../parts/SpecText";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import type { PartSummary } from "@shared/types";
@@ -252,8 +253,7 @@ function PartPreview({
                 key={`${attribute.key}-${attribute.value}`}
                 className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-600"
               >
-                {attribute.label || attribute.key}: {attribute.value}
-                {attribute.unit || ""}
+                {attribute.label || attribute.key}: <SpecText text={attribute.value + (attribute.unit ?? "")} />
               </span>
             ))}
           </div>
