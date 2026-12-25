@@ -186,3 +186,20 @@ it("clears selected inventory when switching categories",async()=>{
   await waitFor(()=>expect(within(screen.getByRole("table")).getByRole("link",{name:"Part-2"})).toBeTruthy());
   expect(within(screen.getByRole("table")).getAllByRole("checkbox").every(box=>!(box as HTMLInputElement).checked)).toBe(true);
 });
+
+it("keeps the category's saved order across reloads despite stale browser order", async () => {
+  localStorage.setItem("electronicsInventory.partsList.columnOrder.v2", JSON.stringify({"category:1":["attr_spec_11","actions","modelNumber"]}));
+  vi.mocked(apiClient.listCategories).mockResolvedValue([{id:1,name:"IC",slug:"ic",sortOrder:0,createdAt:"",updatedAt:""}]);
+  vi.mocked(apiClient.listCategoryHeaders).mockResolvedValue([builtinHeader(1,"型番"), specHeader(1,11,"実装形態")]);
+  vi.mocked(apiClient.listParts).mockResolvedValue({items:[part(1)],total:1,page:1,pageSize:50});
+  for(let i=0;i<2;i++){
+    mount("/parts?categoryId=1");
+    const spec=await screen.findByRole("columnheader",{name:/実装形態/});
+    const model=screen.getByRole("columnheader",{name:/型番/});
+    expect(model.compareDocumentPosition(spec) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(spec.draggable).toBe(false);
+    fireEvent.click(screen.getByRole("button",{name:"表示列"}));
+    expect(screen.getByRole("link",{name:"カテゴリ設定で並び替える"}).getAttribute("href")).toBe("/categories/1/settings");
+    cleanup();
+  }
+});

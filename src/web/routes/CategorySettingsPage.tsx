@@ -219,6 +219,17 @@ export function CategorySettingsPage() {
     setRows((prev) => prev.map((r, i) => (i === index ? { ...r, ...patch } : r)));
   }
 
+  function moveRow(index: number, offset: -1 | 1) {
+    setMessage("");
+    setRows(current => {
+      const target = index + offset;
+      if (target < 0 || target >= current.length) return current;
+      const next = [...current];
+      [next[index], next[target]] = [next[target], next[index]];
+      return next;
+    });
+  }
+
   function removeRow(index: number) {
     setRows(prev => prev.flatMap((row, i) => {
       if (i !== index) return [row];
@@ -309,11 +320,16 @@ export function CategorySettingsPage() {
       <section className="panel-card">
         <div className="border-b border-slate-100 p-4">
           <h2 className="text-base font-bold text-slate-900">表示列・仕様項目</h2>
-          <p className="mt-1 text-xs text-slate-500">部品一覧に表示する列と、部品が持つ仕様項目を一元管理します。既存の仕様項目を一覧から外しても、登録済みの値は保持されます。</p>
+          <p className="mt-1 text-xs text-slate-500">上下ボタンで並べ替えて保存すると、このカテゴリの一覧では上から順に左から表示されます。既存の仕様項目を一覧から外しても、登録済みの値は保持されます。</p>
         </div>
         <div className="space-y-3 p-4">
           {rows.map((row, index) => (
             <div key={index} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+              <div className="mb-2 flex items-center gap-2 text-xs">
+                <span className="text-slate-500">表示順 {index + 1}</span>
+                <button className="btn" disabled={isSaving || index === 0} aria-label={row.label + "を上へ"} onClick={() => moveRow(index,-1)}>↑ 上へ</button>
+                <button className="btn" disabled={isSaving || index === rows.length - 1} aria-label={row.label + "を下へ"} onClick={() => moveRow(index,1)}>↓ 下へ</button>
+              </div>
               {row.rowType === "builtin" ? (
                 <BuiltinRowEditor row={row} index={index} onUpdate={updateRow} onRemove={removeRow} />
               ) : (

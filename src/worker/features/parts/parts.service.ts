@@ -6,6 +6,16 @@ import { AppError } from "../../middleware/error-handler";
 import { toSearchText } from "../../utils";
 import type { PartListFilters, PartsRepository } from "./parts.repository";
 import type { PartWriteInput, StockChangeInput } from "./parts.schemas";
+import { duplicateQuantity, splitQuantity } from "@shared/engineering";
+import { readPartAttributes } from "@shared/part-attributes";
+
+function prepareAttributes(input: PartWriteInput, previous?: PartSummary) {
+  const before = previous ? readPartAttributes(previous) : [];
+  const duplicate = duplicateQuantity(input.attributes, before);
+  if (duplicate) throw new AppError("DUPLICATE_QUANTITY", duplicate + " が重複しています。", 400);
+  return {...input, attributes:input.attributes.map(a =>
+    before.some(b => b.key === a.key && b.value === a.value && b.unit === a.unit) ? a : splitQuantity(a))};
+}
 
 export class PartsService {
   constructor(
@@ -39,6 +49,7 @@ export class PartsService {
   }
 
   async create(input: PartWriteInput): Promise<PartDetail> {
+    input = prepareAttributes(input);
     const { tagIds, tagNames } = await this.resolveTags(input);
     const category = await this.categoriesRepository.findById(input.categoryId);
     if (!category) throw new AppError("CATEGORY_NOT_FOUND", "Category not found.", 404);
@@ -73,6 +84,7 @@ export class PartsService {
   async update(id: number, input: PartWriteInput): Promise<PartDetail> {
     const existing = await this.partsRepository.getById(id);
     if (!existing) throw new AppError("PART_NOT_FOUND", "Part not found.", 404);
+    input = prepareAttributes(input, existing);
 
     const { tagIds, tagNames } = await this.resolveTags(input);
     const category = await this.categoriesRepository.findById(input.categoryId);

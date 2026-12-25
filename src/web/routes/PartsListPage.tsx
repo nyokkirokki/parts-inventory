@@ -7,6 +7,7 @@ import { Skeleton } from "../components/ui/Skeleton";
 import { apiClient, type BulkUpdatePartsInput } from "../lib/api-client";
 import { getColumnOrderScope, getStoredColumnOrder, getStoredHiddenColumns, hasStoredHiddenColumns, removeStoredColumnOrder, setStoredColumnOrder, setStoredHiddenColumns } from "../lib/column-order-storage";
 import { formatCategoryPath, formatDate, formatPrice } from "../lib/format";
+import { engineeringValue, quantity } from "@shared/engineering";
 import { resolveSpecColumnValue } from "../lib/spec-column-value";
 import { clampPartsPage, clearMixedCategorySpecFilters, clearSearchParamValues, toggleSearchParamValue } from "../lib/url-filters";
 
@@ -363,6 +364,7 @@ export function PartsListPage() {
   }, [searchParams, revision, setSearchParams]);
 
   useEffect(() => {
+    setDraggingColumn(null);
     setColumnOrder(dedupeKeys(getStoredColumnOrder(columnOrderScope) ?? []));
     setHiddenColumns(
       hasStoredHiddenColumns(columnOrderScope) ? getStoredHiddenColumns(columnOrderScope) : selectedCategoryId ? [] : DEFAULT_HIDDEN_COLUMNS,
@@ -704,7 +706,7 @@ export function PartsListPage() {
           key: mixedCategory ? `mixed_attr_${ad.id}` : `attr_${ad.key}`,
           label: header.label,
           sortable: true,
-          type: ad.dataType === "number" ? "number" : "string",
+          type: quantity(ad.key) || ad.dataType === "number" ? "number" : "string",
           width: "w-32",
           visibleOnMobile: false,
           render: (part) => resolveSpecColumnValue(part, ad, mixedCategory)?.display ?? "-",
@@ -727,13 +729,16 @@ export function PartsListPage() {
     return configured;
   }, [customHeaders, mixedCategory, sortByKey, archivePart, restorePart, permanentlyDeletePart, duplicatePart]);
 
+  // A saved category layout is authoritative across devices. Per-browser
+  // ordering remains available on the global list and unconfigured categories.
+  const fixedOrder = customHeaders.length > 0;
   const orderedColumns = useMemo(() => {
     const defaultKeys = dedupeKeys(columns.map((column) => column.key));
-    const savedKeys = columnOrder.filter((key) => defaultKeys.includes(key));
+    const savedKeys = fixedOrder ? [] : columnOrder.filter((key) => defaultKeys.includes(key));
     const missingKeys = defaultKeys.filter((key) => !savedKeys.includes(key));
     const orderedKeys = savedKeys.length === 0 ? defaultKeys : [...savedKeys, ...missingKeys];
     return dedupeKeys(orderedKeys).map((key) => columns.find((column) => column.key === key)!);
-  }, [columnOrder, columns]);
+  }, [columnOrder, columns, fixedOrder]);
   const visibleColumns = useMemo(
     () => orderedColumns.filter((column) => !hiddenColumns.includes(column.key)),
     [orderedColumns, hiddenColumns],
@@ -854,6 +859,7 @@ export function PartsListPage() {
   }
 
   function moveColumn(key: ColumnKey, direction: -1 | 1) {
+    if (fixedOrder) return;
     const keys = orderedColumns.map((column) => column.key);
     const index = keys.indexOf(key);
     if (index < 0) return;
@@ -872,7 +878,7 @@ export function PartsListPage() {
 
   function handleColumnDrop(event: DragEvent<HTMLTableCellElement>, targetKey: ColumnKey) {
     event.preventDefault();
-    if (!draggingColumn || draggingColumn === targetKey) return;
+    if (fixedOrder || !draggingColumn || draggingColumn === targetKey) return;
     const keys = orderedColumns.map((column) => column.key);
     const from = keys.indexOf(draggingColumn);
     const to = keys.indexOf(targetKey);
@@ -1060,7 +1066,8 @@ export function PartsListPage() {
 
                 function setFilter(op: SpecFilterOperator, val: string) {
                   const isComparison = op !== "eq" && op !== "contains";
-                  const invalid = !!val && isComparison && !Number.isFinite(Number(val.trim()));
+                  const invalid = !!val && isComparison && (quantity(ad.key)
+                    ? engineeringValue(ad.key, val) === null : !Number.isFinite(Number(val.trim())));
                   setSpecFilterErrors((prev) => {
                     const next = { ...prev };
                     if (invalid) next[ad.key] = "比較条件には数値を入力してください";
@@ -1095,7 +1102,7 @@ export function PartsListPage() {
                       </select>
                       <input
                         className={`h-6 w-20 rounded border px-1 text-[10px] ${fieldError ? "border-red-500" : "border-slate-300"}`}
-                        placeholder="値..."
+                        placeholder={quantity(ad.key)?.base === "F" ? "例: 22uF" : "値..."}
                         value={currentVal}
                         onChange={(e) => setFilter(currentOp, e.target.value)}
                       />
@@ -1112,14 +1119,20 @@ export function PartsListPage() {
                 <span className="font-medium text-slate-700">表示中の列</span>
                 <button className="text-app-link underline" onClick={resetColumnSettings}>列設定をリセット</button>
               </div>
-              <p className="text-[11px] text-slate-500">×で列を削除、←→で並び替えできます（最低1列は表示）。</p>
+              {fixedOrder ? (
+                <p className="text-xs text-slate-500">列順は固定されています。
+                  <Link className="text-app-link underline" to={`/categories/${selectedCategoryId}/settings`}>カテゴリ設定で並び替える</Link>
+                </p>
+              ) : <p className="text-[11px] text-slate-500">×で列を削除、←→で並び替えできます（最低1列は表示）。</p>}
               <div className="grid gap-1 sm:grid-cols-2">
                 {visibleColumns.map((column, index) => (
                   <div key={column.key} className="flex items-center justify-between gap-2 rounded border border-slate-200 bg-white px-2 py-1">
                     <span className="truncate">{column.label}</span>
                     <span className="flex gap-1">
+                      {!fixedOrder && <>
                       <button className="toolbar-icon !size-6" disabled={index === 0} onClick={() => moveColumn(column.key, -1)} aria-label={`${column.label}を左へ`}>←</button>
                       <button className="toolbar-icon !size-6" disabled={index === visibleColumns.length - 1} onClick={() => moveColumn(column.key, 1)} aria-label={`${column.label}を右へ`}>→</button>
+                      </>}
                       <button className="toolbar-icon !size-6 text-app-danger" disabled={visibleColumns.length <= 1} onClick={() => toggleColumnVisibility(column.key)} aria-label={`${column.label}を削除`}>×</button>
                     </span>
                   </div>
@@ -1201,16 +1214,17 @@ export function PartsListPage() {
                   {visibleColumns.map((column) => (
                     <th
                       key={column.key}
-                      draggable
-                      onDragStart={() => setDraggingColumn(column.key)}
-                      onDragOver={(event) => event.preventDefault()}
+                      draggable={!fixedOrder}
+                      onDragStart={fixedOrder ? undefined : () => setDraggingColumn(column.key)}
+                      onDragEnd={() => setDraggingColumn(null)}
+                      onDragOver={fixedOrder ? undefined : (event) => event.preventDefault()}
                       onDrop={(event) => handleColumnDrop(event, column.key)}
                       className={`relative ${draggingColumn === column.key ? "opacity-60" : ""}`}
                     >
                       <button
-                        className={`flex w-full items-center justify-between gap-1 text-left ${column.sortable ? "cursor-pointer" : "cursor-grab"}`}
+                        className={`flex w-full items-center justify-between gap-1 text-left ${column.sortable ? "cursor-pointer" : fixedOrder ? "cursor-default" : "cursor-grab"}`}
                         onClick={() => toggleSort(column)}
-                        title={column.sortable ? "クリックで昇順、降順、解除を切り替え" : "ドラッグで列順変更"}
+                        title={column.sortable ? "クリックで昇順、降順、解除を切り替え" : fixedOrder ? "カテゴリ設定で列順変更" : "ドラッグで列順変更"}
                       >
                         <span className="truncate">{column.label}</span>
                         {column.sortable && <span className={sortState.key === column.key ? "text-app-link" : "text-slate-400"}>{sortIcon(column)}</span>}
