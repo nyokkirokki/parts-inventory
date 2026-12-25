@@ -42,7 +42,8 @@ export const engineeringSql = `(
       CASE WHEN substr(ltrim(body,'0'),1,1) GLOB '[1-9]' THEN ltrim(body,'0') ELSE '0'||ltrim(body,'0') END
       ELSE body END AS decimal_body FROM digits_only
   ), checked AS (
-    SELECT *, sign || decimal_body || CASE WHEN substr(decimal_body,-1)='.' THEN '0' ELSE '' END AS literal,
+    SELECT *, sign || replace(replace(decimal_body,'.e','.0e'),'.E','.0E') ||
+      CASE WHEN substr(decimal_body,-1)='.' THEN '0' ELSE '' END AS literal,
       ${factors} AS factor FROM normalized
     WHERE body GLOB '*[0-9]*' AND body NOT GLOB '*[^0-9.eE+/-]*' AND mag NOT LIKE '+-%'
   ), scaled AS (
@@ -53,7 +54,9 @@ export const engineeringSql = `(
       WHEN json_valid(literal) THEN CASE WHEN json_type(literal) IN ('integer','real') THEN CAST(literal AS REAL) END
     END AS result FROM checked
     WHERE substr(field,-length(base))=base AND (base<>'%' OR prefix='')
-      AND (field_prefix='' OR replace(replace(field_prefix,'μ','u'),'µ','u')=replace(replace(prefix,'μ','u'),'µ','u'))
+      AND (field_prefix='' OR field_prefix=prefix
+        OR (field_prefix IN ('u','μ','µ') AND prefix IN ('u','μ','µ'))
+        OR (field_prefix IN ('K','k') AND prefix IN ('K','k')))
   )
   SELECT CAST(printf('%.15g',result) AS REAL) FROM scaled WHERE abs(result)<=1.7976931348623157e308
 )`;
