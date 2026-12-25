@@ -36,6 +36,11 @@ export function quantity(key: string) {
   return quantities.find((q) => q.keys.includes(key.trim().toLowerCase()));
 }
 
+// U+2126 OHM SIGN and U+03A9 GREEK CAPITAL LETTER OMEGA are equivalent.
+function canonicalOhms(text: string) {
+  return text.replace(/\u2126/g, "Ω");
+}
+
 export function engineeringValue(
   key: string,
   value: string,
@@ -43,14 +48,14 @@ export function engineeringValue(
 ) {
   const base = quantity(key)?.base;
   if (!base) return null;
-  const trimmed = value.trim();
+  const trimmed = canonicalOhms(value.trim());
   const match =
     /^(\d+\/\d+|[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*(.*)$/.exec(
       base === "%" ? trimmed.replace(/^±/, "") : trimmed,
     );
   if (!match) return null;
   const [, magnitude, suffix] = match;
-  const field = unit?.trim() || base;
+  const field = canonicalOhms(unit?.trim() || base);
   const complete = suffix.endsWith(base)
     ? suffix
     : suffix
@@ -92,7 +97,7 @@ export function invalidQuantity(
     return false;
   if (
     !numeric &&
-    !/^[±+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+|\/\d+)?\s*[a-zA-ZΩµμ%]*$/.test(
+    !/^[±+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+|\/\d+)?\s*[a-zA-ZΩ\u2126µμ%]*$/.test(
       value.trim(),
     )
   )
@@ -128,21 +133,18 @@ export function duplicateQuantity(
 // unit only for a recognized quantity, never by guessing at arbitrary text.
 export function splitQuantity(a: PartAttribute): PartAttribute {
   const base = quantity(a.key)?.base;
-  if (!base || !a.unit || engineeringValue(a.key, a.value, a.unit) === null)
-    return a;
-  const value = a.value.trim();
-  const suffix = value.endsWith(base)
+  if (!base || engineeringValue(a.key, a.value, a.unit) === null) return a;
+  const value = canonicalOhms(a.value.trim());
+  const unit = a.unit == null ? a.unit : canonicalOhms(a.unit.trim());
+  const suffix = unit && value.endsWith(base)
     ? value.slice(0, -base.length).trim()
     : value;
   const prefix = suffix.slice(-1);
-  if (a.unit !== base && Object.hasOwn(scales, prefix)) {
-    return {
-      ...a,
-      value: suffix.slice(0, -1).trim(),
-      normalizedValue: undefined,
-    };
-  }
-  return suffix === value
+  const storedValue =
+    unit && unit !== base && Object.hasOwn(scales, prefix)
+      ? suffix.slice(0, -1).trim()
+      : suffix;
+  return storedValue === a.value && unit === a.unit
     ? a
-    : { ...a, value: suffix, normalizedValue: undefined };
+    : { ...a, value: storedValue, unit, normalizedValue: undefined };
 }
