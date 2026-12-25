@@ -1,3 +1,4 @@
+import { SpecText } from "../components/parts/SpecText";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import type { PartDetail } from "@shared/types";
@@ -179,7 +180,7 @@ function PartDetailContent({ id }: { id: number }) {
           {displayAttributes.map((attribute) => (
             <div key={attribute.key} className="min-w-0 rounded border border-slate-200 bg-slate-50 p-3 text-sm">
               <span className="break-words text-xs text-slate-500">{attribute.label || attribute.key}</span>
-              <div className="break-words font-medium">{attribute.value} {attribute.unit}</div>
+              <div className="break-words font-medium"><SpecText text={attribute.value + " " + (attribute.unit ?? "")} /></div>
             </div>
           ))}
           {displayAttributes.length === 0 && (
