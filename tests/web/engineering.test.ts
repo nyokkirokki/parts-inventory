@@ -7,6 +7,8 @@ import {
 
 it("distinguishes milli and mega and accepts prefixes in either field", () => {
   for (const [prefix, multiplier] of Object.entries({
+    a: 1e-18,
+    f: 1e-15,
     p: 1e-12,
     n: 1e-9,
     u: 1e-6,
@@ -16,6 +18,9 @@ it("distinguishes milli and mega and accepts prefixes in either field", () => {
     k: 1e3,
     M: 1e6,
     G: 1e9,
+    T: 1e12,
+    P: 1e15,
+    E: 1e18,
   })) {
     expect(engineeringValue("resistance", "1" + prefix, "Ω")).toBe(multiplier);
     expect(engineeringValue("抵抗値", "1", prefix + "Ω")).toBe(multiplier);
@@ -46,4 +51,13 @@ it("allows unrelated edits to existing conflicts, but never creates new ones", (
       { key: "rated_voltage", value: "10" },
     ]),
   ).toBeNull();
+});
+
+it("distinguishes exa from scientific notation and pico from peta", () => {
+  expect(engineeringValue("resistance", "1E")).toBe(1e18);
+  expect(engineeringValue("resistance", "1E3")).toBe(1000);
+  expect(engineeringValue("resistance", "1E-3Ω")).toBe(0.001);
+  expect(engineeringValue("resistance", "1P")).toBe(1e15);
+  expect(engineeringValue("resistance", "1p")).toBe(1e-12);
+  expect(engineeringValue("resistance", "1Z")).toBeNull();
 });

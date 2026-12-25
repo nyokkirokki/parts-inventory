@@ -127,3 +127,29 @@ it("keeps browser and SQLite comparisons equivalent for typed and imported quant
     expect(row?.n,value+unit).toBe(engineeringValue(key,value,unit));
   }
 });
+
+it("orders atto through exa across mixed unit formats and filters equivalent values", async () => {
+  const c = createTestClient();
+  const post = (url: string, body: unknown) => c.request(url, {method:"POST", body:JSON.stringify(body)});
+  const categoryId = (await post("/api/categories", {name:"SI extremes"})).body.data.id;
+  const def = {key:"resistance", label:"抵抗値", dataType:"text", unit:"Ω"};
+  await c.request("/api/categories/"+categoryId+"/attributes", {method:"PUT",body:JSON.stringify([def])});
+  const ascending = ["1a", "1f", "1p", "1E3", "1T", "1P", "1E"];
+  for (const name of ["1P", "1p", "1E", "1a", "1T", "1f", "1E3"]) {
+    const [value,unit] = ["1f","1T"].includes(name) ? ["1",name.slice(1)+"Ω"] : [name,"Ω"];
+    const res = await post("/api/parts", {categoryId, modelNumber:name+"-idx"+ascending.indexOf(name), name, stockQuantity:1,
+      attributes:[{key:def.key,value,unit}]});
+    expect(res.response.status).toBe(201);
+  }
+  const query = async (direction:string, val?:string) => {
+    const params = new URLSearchParams({categoryId:String(categoryId), sort:"attr_resistance",direction});
+    if (val) params.set("attrs",JSON.stringify({resistance:val}));
+    const res = await c.request("/api/parts?"+params);
+    expect(res.response.status).toBe(200);
+    return res.body.data.map((p:{name:string})=>p.name);
+  };
+  expect(await query("asc")).toEqual(ascending);
+  expect(await query("desc")).toEqual([...ascending].reverse());
+  expect(await query("asc","1e-18")).toEqual(["1a"]);
+  expect(await query("asc","1000PΩ")).toEqual(["1E"]);
+});

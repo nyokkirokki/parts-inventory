@@ -23,7 +23,7 @@ export const engineeringSql = `(
     SELECT CASE WHEN base_unit='%' AND substr(raw,1,1)='±' THEN substr(raw,2) ELSE raw END AS val,
       coalesce(nullif(trim(unit),''),base_unit) AS field, base_unit AS base
   ), split AS (
-    SELECT *, rtrim(val,'pnuμµmkKMGFΩHzVWH%') AS digits FROM source
+    SELECT *, rtrim(val,'${Object.keys(scales).join('')}FΩHzVWH%') AS digits FROM source
   ), pieces AS (
     SELECT *, substr(val,length(digits)+1) AS suffix,trim(digits) AS mag,
       substr(field,1,length(field)-length(base)) AS field_prefix FROM split
