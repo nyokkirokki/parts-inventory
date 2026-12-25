@@ -20,8 +20,8 @@ const factors =
 // filters and global sorting, including rows written before typed attributes.
 export const engineeringSql = `(
   WITH source AS (
-    SELECT CASE WHEN base_unit='%' AND substr(raw,1,1)='±' THEN substr(raw,2) ELSE raw END AS val,
-      coalesce(nullif(trim(unit),''),base_unit) AS field, base_unit AS base
+    SELECT CASE WHEN base_unit='%' AND substr(raw,1,1)='±' THEN substr(raw,2) ELSE replace(raw,'Ω','Ω') END AS val,
+      coalesce(nullif(trim(replace(unit,'Ω','Ω')),''),base_unit) AS field, base_unit AS base
   ), split AS (
     SELECT *, rtrim(val,'${Object.keys(scales).join('')}FΩHzVWH%') AS digits FROM source
   ), pieces AS (
