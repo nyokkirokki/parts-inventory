@@ -78,6 +78,10 @@ it("orders electrical values by SI magnitude before pagination and filters alias
   ]) {
     const res=await create(name,[{key,value,unit},{key:"resistance",value:r,unit:ru}]);
     expect(res.response.status).toBe(201);
+    if(name==="D"){
+      const detail=await c.request("/api/parts/"+res.body.data.id);
+      expect(detail.body.data.attributes).toContainEqual(expect.objectContaining({key:"capacitance",value:"47u",unit:"F"}));
+    }
     if(name==="C") expect(res.body.data.attributeValues.find((a:{key:string})=>a.key==="resistance").displayValue).toBe("4.7kΩ");
   }
   const get=async(sort:string,direction:string,page=1,attrs?:unknown)=>{
@@ -99,6 +103,10 @@ it("orders electrical values by SI magnitude before pagination and filters alias
   const suggestions=await c.request("/api/parts/attribute-values?key=capacitance");
   expect(suggestions.body.data).toContainEqual({value:"820p",unit:"F",count:1});
   expect(await get("attr_capacitance","asc",1,{capacitance:"680pF"})).toEqual(["B"]);
+  const micro=await create("micro",[{key:"capacitance",value:"22u",unit:"F"}]);
+  const saved=await c.request("/api/parts/"+micro.body.data.id);
+  expect(saved.body.data.attributes[0].value).toBe("22u");
+  expect(saved.body.data.attributeValues[0].displayValue).toBe("22uF");
   expect((await create("dup",[{key:"capacitance",value:"22u"},{key:"静電容量",value:"47u"}])).response.status).toBe(400);
 });
 

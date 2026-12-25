@@ -338,7 +338,7 @@ export class CategoriesRepository {
          FROM category_list_headers h
          LEFT JOIN attribute_definitions ad ON ad.id = h.attribute_definition_id
          WHERE h.category_id = ?
-         ORDER BY h.sort_order`,
+         ORDER BY h.sort_order, h.id`,
       )
       .bind(categoryId)
       .all<DbCategoryListHeaderRow>();

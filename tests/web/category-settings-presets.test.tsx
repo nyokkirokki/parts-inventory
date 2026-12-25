@@ -57,3 +57,17 @@ it("offers withstand voltage and material and reuses the existing rated voltage 
   expect(screen.getAllByDisplayValue("定格電圧")).toHaveLength(1);
   expect(screen.queryByLabelText("仕様項目を選択")).toBeNull();
 });
+
+it("saves the chosen order and keeps specification IDs tied to the correct headers", async()=>{
+  vi.mocked(apiClient.listCategoryAttributes).mockResolvedValue(["静電容量","耐圧"].map((label,index)=>({
+    id:index+1,categoryId:1,key:["capacitance","rated_voltage"][index],label,
+    dataType:"number" as const,isSearchable:true,sortOrder:index,createdAt:"",updatedAt:""
+  })));
+  mount();
+  fireEvent.click(await screen.findByRole("button",{name:"耐圧を上へ"}));
+  fireEvent.click(screen.getByRole("button",{name:"変更を保存"}));
+  await waitFor(()=>expect(apiClient.updateCategoryConfiguration).toHaveBeenCalledWith(1,{
+    attributes:[expect.objectContaining({id:2,key:"rated_voltage"}),expect.objectContaining({id:1,key:"capacitance"})],
+    headers:[expect.objectContaining({label:"耐圧",attributeIndex:0,sortOrder:0}),expect.objectContaining({label:"静電容量",attributeIndex:1,sortOrder:10})]
+  }));
+});
