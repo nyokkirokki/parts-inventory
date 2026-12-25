@@ -118,6 +118,7 @@ it("keeps browser and SQLite comparisons equivalent for typed and imported quant
     ["capacitance","22u","F","F"],["capacitance","0.022","mF","F"],
     ["capacitance","22000nF","","F"],["capacitance","1μ","F","F"],
     ["capacitance","00022","uF","F"],["capacitance","22u","nF","F"],
+    ["resistance","1.e3","Ω","Ω"],["resistance","1k","KΩ","Ω"],["resistance","1M","mΩ","Ω"],
     ["resistance","0","Ω","Ω"],["resistance","1MΩ","","Ω"],
     ["resistance","4.7","kΩ","Ω"],["resistance",".1m","Ω","Ω"],
     ["frequency","16M","Hz","Hz"],["power_rating","1/4","W","W"],
@@ -152,4 +153,35 @@ it("orders atto through exa across mixed unit formats and filters equivalent val
   expect(await query("desc")).toEqual([...ascending].reverse());
   expect(await query("asc","1e-18")).toEqual(["1a"]);
   expect(await query("asc","1000PΩ")).toEqual(["1E"]);
+});
+
+it("matches case-sensitive prefixes in both fields and handles decimal exponents", async () => {
+  const c = createTestClient();
+  const create = (url:string, data:unknown) => c.request(url,{method:"POST",body:JSON.stringify(data)});
+  const categoryId = (await create("/api/categories",{name:"Prefix search"})).body.data.id;
+  for (const [name,value,unit] of [["mega","1M","Ω"],["milli","1","mΩ"],["exp","1.e3","Ω"]]) {
+    const result = await create("/api/parts",{categoryId,name,modelNumber:name,stockQuantity:1,
+      attributes:[{key:"resistance",value,unit}]});
+    expect(result.response.status).toBe(201);
+  }
+  for(const [op,val,expected] of [["contains","1M","mega"],["contains","1m","milli"],["eq","1k","exp"]]){
+    const params=new URLSearchParams({categoryId:String(categoryId),attrs:JSON.stringify({resistance:{op,val}})});
+    const result=await c.request("/api/parts?"+params);
+    expect(result.body.data.map((row:{name:string})=>row.name)).toEqual([expected]);
+  }
+});
+
+it("rejects conflicting units on create and edit but preserves untouched legacy entries", async () => {
+  const c=createTestClient();
+  const categoryId=(await c.request("/api/categories",{method:"POST",body:JSON.stringify({name:"Unit validation"})})).body.data.id;
+  const write=(value:string,id?:number)=>c.request(id?"/api/parts/"+id:"/api/parts",{
+    method:id?"PUT":"POST",body:JSON.stringify({categoryId,modelNumber:"R",name:id?"edited":"initial",stockQuantity:1,
+      attributes:[{key:"抵抗値",value,unit:"nΩ"}]})});
+  expect((await write("22u")).response.status).toBe(400);
+  const id=(await write("22")).body.data.id;
+  expect((await write("33M",id)).response.status).toBe(400);
+  await c.db.prepare("UPDATE part_attributes SET value='22u' WHERE part_id=?").bind(id).run();
+  const saved=await write("22u",id);
+  expect(saved.response.status).toBe(200);
+  expect(saved.body.data.attributes[0]).toMatchObject({value:"22u",unit:"nΩ"});
 });

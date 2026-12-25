@@ -138,7 +138,9 @@ export class PartsRepository {
             const threshold = engineeringValue(key, val);
             // Prefer the exact key over a legacy alias. For the same key the
             // typed value wins, just as in the edit form and list column.
-            const comparison = op === "contains" ? "raw LIKE ?" :
+            // LIKE folds ASCII case, which conflates mega and milli. Include
+            // the unit so 1 + mΩ matches the same literal as 1m + Ω.
+            const comparison = op === "contains" ? "instr(raw || coalesce(unit,''), ?) > 0" :
               threshold !== null ? engineeringSql + (op === "eq" ? "=" : numericAttributeOperators[op]) + " ?" :
               op === "eq" ? "raw = ?" : "0";
             conditions.push(`EXISTS (
@@ -155,7 +157,7 @@ export class PartsRepository {
               ) WHERE ${comparison}
             )`);
             params.push(spec.base, ...spec.keys, key);
-            if (comparison !== "0") params.push(op === "contains" ? "%" + val + "%" : threshold ?? val);
+            if (comparison !== "0") params.push(op === "contains" ? val : threshold ?? val);
             continue;
           }
           const numVal = Number(val);

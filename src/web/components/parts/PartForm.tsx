@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import type { AttributeDefinition, Category, PartAttribute, PartDetail, PartStatus, PartWriteInput, Tag } from "@shared/types";
 import { Field, inputClass } from "../ui/Field";
 import { apiClient } from "../../lib/api-client";
-import { duplicateQuantity, engineeringValue, quantity, splitQuantity } from "@shared/engineering";
+import { duplicateQuantity, invalidQuantity, quantity, splitQuantity } from "@shared/engineering";
 import { readPartAttributes } from "@shared/part-attributes";
 
 type PartFormProps = {
@@ -90,24 +90,24 @@ export function PartForm({ categories, tags, statuses, initialPart, onSubmit }: 
       setDraftError(duplicate + " が重複しています。追加の特性と定義済みの欄を確認してください。");
       return;
     }
+    const submittedAttributes: PartAttribute[] = [];
     for (const a of draft) {
-      const def = attrDefs.find(d => d.key === a.key);
-      if (def?.dataType !== "number" || !quantity(a.key)) continue;
-      if (previous.some(b => b.key === a.key && b.value === a.value && (b.unit ?? "") === (a.unit ?? ""))) continue;
-      if (engineeringValue(a.key, a.value, a.unit ?? def.unit) === null) {
-        setDraftError(def.label + " の数値・接頭語と単位を確認してください。例: 22u と F、4.7 と kΩ");
+      const key = a.key.trim();
+      const def = attrDefs.find(d => d.key === key);
+      if (previous.some(b => b.key === key && b.value === a.value && b.unit === a.unit)) {
+        submittedAttributes.push(a);
+        continue;
+      }
+      const candidate = {key, label:def?.label ?? a.label, value:a.value,
+        unit:a.unit ?? def?.unit ?? "", normalizedValue:a.normalizedValue};
+      if (invalidQuantity(candidate, previous, def?.dataType === "number")) {
+        setDraftError((def?.label || a.key) + " の数値・接頭語と単位を確認してください。例: 22u と F、4.7 と kΩ");
         return;
       }
+      submittedAttributes.push(splitQuantity(candidate));
     }
     setIsSubmitting(true);
     try {
-      const submittedAttributes = draft.map(a => {
-        const key = a.key.trim(), def = attrDefs.find(d => d.key === key);
-        if (previous.some(b => b.key === key && b.value === a.value && b.unit === a.unit)) return a;
-        return splitQuantity({key,label:def?.label ?? a.label,value:a.value,unit:a.unit ?? def?.unit ?? "",
-          normalizedValue:a.normalizedValue});
-      });
-
       await onSubmit({
         categoryId,
         modelNumber,

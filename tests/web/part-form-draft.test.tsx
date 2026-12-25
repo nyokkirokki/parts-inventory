@@ -52,3 +52,17 @@ it("allows typed prefixes in number definitions and keeps legacy values visible 
   fireEvent.click(screen.getByRole("button",{name:"保存"}));
   await waitFor(()=>expect(submit).toHaveBeenCalledWith(expect.objectContaining({attributes:[expect.objectContaining({key:"capacitance",value:"22u",unit:"F"})]})));
 });
+
+it("blocks conflicting prefixes on text specifications and allows corrections", async () => {
+  vi.mocked(apiClient.listCategoryAttributes).mockResolvedValue([{...def,key:"resistance",label:"抵抗値",dataType:"text",unit:"nΩ"}]);
+  const submit=vi.fn(async()=>{});
+  render(<MemoryRouter><PartForm categories={categories} tags={[]} statuses={[]} initialPart={{...part,attributeValues:[]}} onSubmit={submit}/></MemoryRouter>);
+  const input=await screen.findByPlaceholderText("値を入力");
+  fireEvent.change(input,{target:{value:"22u"}});
+  fireEvent.click(screen.getByRole("button",{name:"保存"}));
+  expect(submit).not.toHaveBeenCalled();
+  expect(screen.getByRole("alert").textContent).toContain("抵抗値");
+  fireEvent.change(input,{target:{value:"22"}});
+  fireEvent.click(screen.getByRole("button",{name:"保存"}));
+  await waitFor(()=>expect(submit).toHaveBeenCalledTimes(1));
+});

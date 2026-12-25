@@ -6,15 +6,19 @@ import { AppError } from "../../middleware/error-handler";
 import { toSearchText } from "../../utils";
 import type { PartListFilters, PartsRepository } from "./parts.repository";
 import type { PartWriteInput, StockChangeInput } from "./parts.schemas";
-import { duplicateQuantity, splitQuantity } from "@shared/engineering";
+import { duplicateQuantity, invalidQuantity, splitQuantity } from "@shared/engineering";
 import { readPartAttributes } from "@shared/part-attributes";
 
 function prepareAttributes(input: PartWriteInput, previous?: PartSummary) {
   const before = previous ? readPartAttributes(previous) : [];
   const duplicate = duplicateQuantity(input.attributes, before);
   if (duplicate) throw new AppError("DUPLICATE_QUANTITY", duplicate + " が重複しています。", 400);
+  const invalid = input.attributes.find(a => invalidQuantity(a, before));
+  if (invalid) {
+    throw new AppError("INVALID_QUANTITY", (invalid.label || invalid.key) + " の数値・接頭語と単位を確認してください。", 400);
+  }
   return {...input, attributes:input.attributes.map(a =>
-    before.some(b => b.key === a.key && b.value === a.value && b.unit === a.unit) ? a : splitQuantity(a))};
+    before.some(b => b.key === a.key && b.value === a.value && (b.unit ?? "") === (a.unit ?? "")) ? a : splitQuantity(a))};
 }
 
 export class PartsService {

@@ -74,6 +74,32 @@ export function engineeringValue(
   return Number.isFinite(result) ? Number(result.toPrecision(15)) : null;
 }
 
+// Text fields may contain notes or ranges. Check single quantities in all
+// write paths, while numeric definitions also reject non-quantity text.
+export function invalidQuantity(
+  attribute: PartAttribute,
+  previous: PartAttribute[],
+  numeric = false,
+) {
+  const { key, value, unit } = attribute;
+  if (
+    !quantity(key) ||
+    previous.some(
+      (b) =>
+        b.key === key && b.value === value && (b.unit ?? "") === (unit ?? ""),
+    )
+  )
+    return false;
+  if (
+    !numeric &&
+    !/^[±+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+|\/\d+)?\s*[a-zA-ZΩµμ%]*$/.test(
+      value.trim(),
+    )
+  )
+    return false;
+  return engineeringValue(key, value, unit) === null;
+}
+
 export function duplicateQuantity(
   attributes: PartAttribute[],
   previous: PartAttribute[] = [],
