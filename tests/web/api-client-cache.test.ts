@@ -147,3 +147,12 @@ describe("aggregate request cache", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
+
+it("refreshes definitions and headers on reopen while sharing simultaneous reads", async () => {
+  fetchMock.mockImplementation(async () => jsonResponse([]));
+  for (const read of [apiClient.listCategoryAttributes, apiClient.listCategoryHeaders]) {
+    await Promise.all([read(123), read(123)]);
+    await read(123);
+  }
+  expect(fetchMock).toHaveBeenCalledTimes(4);
+});

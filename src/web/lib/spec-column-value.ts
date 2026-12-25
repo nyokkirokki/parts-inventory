@@ -1,3 +1,4 @@
+import { engineeringValue, quantity } from "@shared/engineering";
 import type { AttributeDefinition, PartSummary } from "@shared/types";
 import { specificationMatchRank } from "@shared/specification-identity";
 
@@ -22,6 +23,7 @@ function best<T>(values: T[], rank: (value:T)=>number|null): {value:T|null; ambi
   return {value:candidates.length===1?candidates[0]:null,ambiguous:candidates.length>1};
 }
 export function resolveSpecColumnValue(part: PartSummary, definition: AttributeDefinition, mixed: boolean): SpecValue | null {
+  const electrical = quantity(definition.key);
   const cross = part.categoryId !== definition.categoryId;
   if (cross && !mixed) return null;
   const typed = best((part.attributeValues ?? []).filter(v => text(v.displayValue)!==null || text(v.valueText)!==null || text(v.valueNumber)!==null),
@@ -32,6 +34,7 @@ export function resolveSpecColumnValue(part: PartSummary, definition: AttributeD
     const display=text(v.displayValue)??(raw===null?null:raw+(v.unit??""));
     if(display!==null){
       const compatibleUnit=!cross||(v.unit??"")===(definition.unit??"");
+      if(electrical) return {display,sort:engineeringValue(definition.key,raw ?? display,v.unit)};
       return {display,sort:definition.dataType==="number"?(compatibleUnit?(numeric(v.valueNumber)??numeric(raw)):null):(raw??display)};
     }
   }
@@ -39,5 +42,6 @@ export function resolveSpecColumnValue(part: PartSummary, definition: AttributeD
   if(!legacy.value || legacy.ambiguous)return null;
   const v=legacy.value, raw=text(v.value)!;
   const compatibleUnit=!cross||(v.unit??"")===(definition.unit??"");
+  if(electrical) return {display:raw+(v.unit??""),sort:engineeringValue(definition.key,raw,v.unit)};
   return {display:raw+(v.unit??""),sort:definition.dataType==="number"?(compatibleUnit?numeric(raw):null):raw};
 }

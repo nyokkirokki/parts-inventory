@@ -7,6 +7,7 @@ import { Skeleton } from "../components/ui/Skeleton";
 import { apiClient, type BulkUpdatePartsInput } from "../lib/api-client";
 import { getColumnOrderScope, getStoredColumnOrder, getStoredHiddenColumns, hasStoredHiddenColumns, removeStoredColumnOrder, setStoredColumnOrder, setStoredHiddenColumns } from "../lib/column-order-storage";
 import { formatCategoryPath, formatDate, formatPrice } from "../lib/format";
+import { engineeringValue, quantity } from "@shared/engineering";
 import { resolveSpecColumnValue } from "../lib/spec-column-value";
 import { clampPartsPage, clearMixedCategorySpecFilters, clearSearchParamValues, toggleSearchParamValue } from "../lib/url-filters";
 
@@ -704,7 +705,7 @@ export function PartsListPage() {
           key: mixedCategory ? `mixed_attr_${ad.id}` : `attr_${ad.key}`,
           label: header.label,
           sortable: true,
-          type: ad.dataType === "number" ? "number" : "string",
+          type: quantity(ad.key) || ad.dataType === "number" ? "number" : "string",
           width: "w-32",
           visibleOnMobile: false,
           render: (part) => resolveSpecColumnValue(part, ad, mixedCategory)?.display ?? "-",
@@ -1060,7 +1061,8 @@ export function PartsListPage() {
 
                 function setFilter(op: SpecFilterOperator, val: string) {
                   const isComparison = op !== "eq" && op !== "contains";
-                  const invalid = !!val && isComparison && !Number.isFinite(Number(val.trim()));
+                  const invalid = !!val && isComparison && (quantity(ad.key)
+                    ? engineeringValue(ad.key, val) === null : !Number.isFinite(Number(val.trim())));
                   setSpecFilterErrors((prev) => {
                     const next = { ...prev };
                     if (invalid) next[ad.key] = "比較条件には数値を入力してください";
@@ -1095,7 +1097,7 @@ export function PartsListPage() {
                       </select>
                       <input
                         className={`h-6 w-20 rounded border px-1 text-[10px] ${fieldError ? "border-red-500" : "border-slate-300"}`}
-                        placeholder="値..."
+                        placeholder={quantity(ad.key)?.base === "F" ? "例: 22uF" : "値..."}
                         value={currentVal}
                         onChange={(e) => setFilter(currentOp, e.target.value)}
                       />

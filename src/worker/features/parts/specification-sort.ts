@@ -1,3 +1,4 @@
+import { baseUnitSql, engineeringSql } from "./engineering-sql";
 import type { PartListFilters } from "./parts.repository";
 import { SPEC_IDENTITIES } from "@shared/specification-identity";
 
@@ -33,7 +34,7 @@ export function specificationSort(filters: PartListFilters): { prefix: string; j
     SELECT id, category_id, key, label, data_type, unit FROM attribute_definitions
     WHERE category_id=? AND ${mixed ? "id" : "key"}=?
   ), candidates AS (
-    SELECT v.part_id, t.data_type, t.unit AS target_unit, v.unit,
+    SELECT v.part_id, ${baseUnitSql} AS base_unit, t.data_type, t.unit AS target_unit, v.unit,
       p.category_id<>t.category_id AS cross_category,
       COALESCE(NULLIF(trim(v.value_text),''), CAST(v.value_number AS TEXT), NULLIF(trim(v.display_value),'')) AS raw,
       v.value_number AS number_value,
@@ -45,7 +46,7 @@ export function specificationSort(filters: PartListFilters): { prefix: string; j
       AND (v.attribute_definition_id=t.id OR ${rank("a.key","a.label")} IS NOT NULL)
       AND (NULLIF(trim(v.display_value),'') IS NOT NULL OR NULLIF(trim(v.value_text),'') IS NOT NULL OR v.value_number IS NOT NULL)
     UNION ALL
-    SELECT a.part_id, t.data_type, t.unit, a.unit, p.category_id<>t.category_id,
+    SELECT a.part_id, ${baseUnitSql}, t.data_type, t.unit, a.unit, p.category_id<>t.category_id,
       NULLIF(trim(a.value),''), NULL,
       4+${rank("a.key","a.label")}
     FROM part_attributes a JOIN parts p ON p.id=a.part_id JOIN categories c ON c.id=p.category_id CROSS JOIN target t
@@ -56,7 +57,8 @@ export function specificationSort(filters: PartListFilters): { prefix: string; j
     SELECT *, DENSE_RANK() OVER(PARTITION BY part_id ORDER BY priority) AS rank,
       COUNT(*) OVER(PARTITION BY part_id,priority) AS matches FROM candidates
   ), spec_sort AS (
-    SELECT part_id, CASE WHEN data_type='number' THEN
+    SELECT part_id, CASE WHEN base_unit IS NOT NULL THEN ${engineeringSql}
+      WHEN data_type='number' THEN
       CASE WHEN cross_category AND coalesce(unit,'')<>coalesce(target_unit,'') THEN NULL
         ELSE coalesce(number_value, CASE WHEN json_valid(raw) THEN
           CASE WHEN json_type(raw) IN ('integer','real') THEN CAST(raw AS REAL) END END) END

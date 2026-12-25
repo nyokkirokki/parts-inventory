@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { engineeringValue, quantity } from "@shared/engineering";
 import type { Category, AttributeDefinition } from "@shared/types";
 import { Loading } from "../components/ui/Loading";
 import { apiClient } from "../lib/api-client";
@@ -91,7 +92,7 @@ function ElectricalSpecs({ categories }: { categories: Category[] }) {
 
   useEffect(() => {
     let active = true;
-    Promise.all(categories.map((cat) => apiClient.listCategoryAttributes(cat.id)))
+    Promise.all(categories.map((cat) => apiClient.listCategoryAttributes(cat.id, false)))
       .then((groups) => {
         if (!active) return;
         const unique = new Map<string, AttributeDefinition>();
@@ -132,8 +133,11 @@ function ElectricalSpecs({ categories }: { categories: Category[] }) {
   }
 
   function handleCustomSearch() {
-    if (!customVal) return;
-    if (customOp !== "eq" && !Number.isFinite(Number(customVal.trim()))) {
+    if (!customVal || !selectedSpec) return;
+    const invalid = quantity(selectedSpec.key)
+      ? engineeringValue(selectedSpec.key, customVal) === null
+      : !Number.isFinite(Number(customVal.trim()));
+    if (customOp !== "eq" && invalid) {
       setCustomError("比較条件（> < ≧ ≦）には数値を入力してください。");
       return;
     }
@@ -200,7 +204,7 @@ function ElectricalSpecs({ categories }: { categories: Category[] }) {
                     </select>
                     <input
                       className="h-7 w-28 rounded border border-slate-300 px-2 text-xs"
-                      placeholder={selectedSpec.unit ? `値 (${selectedSpec.unit})` : "値を入力..."}
+                      placeholder={quantity(selectedSpec.key) ? `値 (${quantity(selectedSpec.key)?.base})` : selectedSpec.unit ? `値 (${selectedSpec.unit})` : "値を入力..."}
                       value={customVal}
                       onChange={(e) => {
                         setCustomVal(e.target.value);
@@ -230,7 +234,7 @@ function ElectricalSpecs({ categories }: { categories: Category[] }) {
                         return (
                           <Link
                             key={`${v.value}-${v.unit}`}
-                            to={buildAttrsUrl("eq", v.value)}
+                            to={buildAttrsUrl("eq", engineeringValue(selectedSpec.key, display) === null ? v.value : display)}
                             className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-sm shadow-sm transition-all hover:border-app-link hover:text-app-link hover:shadow-md"
                           >
                             <span className="font-medium text-slate-700">{display}</span>

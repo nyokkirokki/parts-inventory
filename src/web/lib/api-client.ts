@@ -192,6 +192,11 @@ async function requestBody<TBody>(path: string, init: RequestInit = {}): Promise
   }
 
   const key = cacheKey(path);
+  // Never render a stale input type or column after a configuration edit
+  // in another tab. Concurrent reads still share the in-flight request.
+  if (init.cache === "no-store") {
+    return fetchAndCache<TBody>(key, path, fetchInit);
+  }
   const entry = cache.get(key);
   const now = Date.now();
 
@@ -263,14 +268,14 @@ export const apiClient = {
     const query = options?.force ? "?force=true" : "";
     return request<{ ok: true }>(`/api/categories/${id}${query}`, { method: "DELETE" });
   },
-  listCategoryAttributes(id: number) {
-    return request<AttributeDefinition[]>(`/api/categories/${id}/attributes`);
+  listCategoryAttributes(id: number, refresh = true) {
+    return request<AttributeDefinition[]>(`/api/categories/${id}/attributes`, refresh ? {cache:"no-store"} : {});
   },
   updateCategoryAttributes(id: number, input: Partial<AttributeDefinition>[]) {
     return request<{ ok: true }>(`/api/categories/${id}/attributes`, { method: "PUT", body: JSON.stringify(input) });
   },
   listCategoryHeaders(id: number) {
-    return request<CategoryListHeader[]>(`/api/categories/${id}/headers`);
+    return request<CategoryListHeader[]>(`/api/categories/${id}/headers`, {cache:"no-store"});
   },
   updateCategoryHeaders(id: number, input: Partial<CategoryListHeader>[]) {
     return request<{ ok: true }>(`/api/categories/${id}/headers`, { method: "PUT", body: JSON.stringify(input) });

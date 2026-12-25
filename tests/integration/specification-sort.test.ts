@@ -58,3 +58,64 @@ it("returns existing imported capacitor specifications and sorts legacy Japanese
   const last=await c.request("/api/parts?categoryId="+parent+"&sort=mixed_attr_"+def.id+"&direction=asc&pageSize=2&page=2");
   expect(last.body.data[0].modelNumber).toBe("C");
 });
+
+it("orders electrical values by SI magnitude before pagination and filters aliases in base units",async()=>{
+  const c=createTestClient();
+  const post=(path:string,body:unknown)=>c.request(path,{method:"POST",body:JSON.stringify(body)});
+  const categoryId=(await post("/api/categories",{name:"SI test"})).body.data.id;
+  const defs=[{key:"capacitance",label:"静電容量",dataType:"text",unit:"F"},
+    {key:"resistance",label:"抵抗値",dataType:"number",unit:"Ω"}];
+  expect((await c.request("/api/categories/"+categoryId+"/attributes",{method:"PUT",body:JSON.stringify(defs)})).response.status).toBe(200);
+  const create=(name:string,attributes:unknown[])=>post("/api/parts",{categoryId,name,modelNumber:name,stockQuantity:1,attributes});
+  for(const [name,key,value,unit,r,ru] of [
+    ["A","静電容量","820p","F","1G","Ω"],
+    ["B","capacitance","680","pF","5","MΩ"],
+    ["C","capacitance","560pF","","4.7kΩ","Ω"],
+    ["D","capacitance","47u","F","2m","Ω"],
+    ["E","capacitance","47","pF","3µ","Ω"],
+    ["F","capacitance","100","nF","4nΩ",""],
+    ["G","capacitance","bad","F","5p","Ω"],
+  ]) {
+    const res=await create(name,[{key,value,unit},{key:"resistance",value:r,unit:ru}]);
+    expect(res.response.status).toBe(201);
+    if(name==="C") expect(res.body.data.attributeValues.find((a:{key:string})=>a.key==="resistance").displayValue).toBe("4.7kΩ");
+  }
+  const get=async(sort:string,direction:string,page=1,attrs?:unknown)=>{
+    const params=new URLSearchParams({categoryId:String(categoryId),sort,direction,page:String(page),pageSize:"4"});
+    if(attrs)params.set("attrs",JSON.stringify(attrs));
+    const res=await c.request("/api/parts?"+params);
+    expect(res.response.status,JSON.stringify(res.body.error)).toBe(200);
+    return res.body.data.map((p:{name:string})=>p.name);
+  };
+  expect(await get("attr_capacitance","desc")).toEqual(["D","F","A","B"]);
+  expect(await get("attr_capacitance","desc",2)).toEqual(["C","E","G"]);
+  expect(await get("attr_capacitance","asc")).toEqual(["E","C","B","A"]);
+  expect(await get("attr_resistance","asc")).toEqual(["G","F","E","D"]);
+  expect(await get("attr_resistance","asc",2)).toEqual(["C","B","A"]);
+  expect(await get("attr_resistance","desc")).toEqual(["A","B","C","D"]);
+  expect(await get("attr_capacitance","asc",1,{capacitance:"0.82nF"})).toEqual(["A"]);
+  expect(await get("attr_capacitance","asc",1,{capacitance:{op:"gte",val:"100n"}})).toEqual(["F","D"]);
+  expect(await get("attr_resistance","desc",1,{resistance:{op:"gt",val:"4.7k"}})).toEqual(["A","B"]);
+  const suggestions=await c.request("/api/parts/attribute-values?key=capacitance");
+  expect(suggestions.body.data).toContainEqual({value:"820p",unit:"F",count:1});
+  expect(await get("attr_capacitance","asc",1,{capacitance:"680pF"})).toEqual(["B"]);
+  expect((await create("dup",[{key:"capacitance",value:"22u"},{key:"静電容量",value:"47u"}])).response.status).toBe(400);
+});
+
+it("keeps browser and SQLite comparisons equivalent for typed and imported quantities",async()=>{
+  const {engineeringValue}=await import("../../src/shared/engineering");
+  const {engineeringSql}=await import("../../src/worker/features/parts/engineering-sql");
+  const c=createTestClient();
+  for(const [key,value,unit,base] of [
+    ["capacitance","22u","F","F"],["capacitance","0.022","mF","F"],
+    ["capacitance","22000nF","","F"],["capacitance","1μ","F","F"],
+    ["capacitance","00022","uF","F"],["capacitance","22u","nF","F"],
+    ["resistance","0","Ω","Ω"],["resistance","1MΩ","","Ω"],
+    ["resistance","4.7","kΩ","Ω"],["resistance",".1m","Ω","Ω"],
+    ["frequency","16M","Hz","Hz"],["power_rating","1/4","W","W"],
+    ["tolerance","±5","%","%"],["capacitance","???","F","F"],
+  ]) {
+    const row=await c.db.prepare("SELECT "+engineeringSql+" AS n FROM (SELECT ? AS raw, ? AS unit, ? AS base_unit)").bind(value,unit,base).first<{n:number|null}>();
+    expect(row?.n,value+unit).toBe(engineeringValue(key,value,unit));
+  }
+});

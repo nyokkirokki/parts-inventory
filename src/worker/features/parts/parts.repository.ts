@@ -3,6 +3,8 @@ import { AppError } from "../../middleware/error-handler";
 import type { DbPartAttributeRow, DbPartAttributeValueRow, DbPartRow, DbStockMovementRow, DbTagRow } from "../../types";
 import { mapAttribute, mapMovement, mapPart, mapPartAttributeValue, mapTag, toSearchText } from "../../utils";
 import type { PartWriteInput, StockChangeInput } from "./parts.schemas";
+import { engineeringValue, quantity } from "@shared/engineering";
+import { engineeringSql } from "./engineering-sql";
 import { specificationSort } from "./specification-sort";
 
 export type PartListFilters = {
@@ -131,6 +133,31 @@ export class PartsRepository {
         if (!attrs) return { where: conditions.join(" AND "), params };
         for (const [key, raw] of Object.entries(attrs)) {
           const { op, val } = normalizeAttributeFilter(raw);
+          const spec = quantity(key);
+          if (spec) {
+            const threshold = engineeringValue(key, val);
+            // Prefer the exact key over a legacy alias. For the same key the
+            // typed value wins, just as in the edit form and list column.
+            const comparison = op === "contains" ? "raw LIKE ?" :
+              threshold !== null ? engineeringSql + (op === "eq" ? "=" : numericAttributeOperators[op]) + " ?" :
+              op === "eq" ? "raw = ?" : "0";
+            conditions.push(`EXISTS (
+              SELECT 1 FROM (
+                SELECT *, ? AS base_unit FROM (
+                  SELECT ad.key AS attr_key, coalesce(nullif(trim(pav.value_text),''),cast(pav.value_number AS TEXT),pav.display_value) AS raw,
+                    pav.unit AS unit, 0 AS priority
+                  FROM part_attribute_values pav JOIN attribute_definitions ad ON ad.id=pav.attribute_definition_id
+                  WHERE pav.part_id=p.id AND ad.category_id=p.category_id
+                  UNION ALL
+                  SELECT pa.key, trim(pa.value), pa.unit, 1 FROM part_attributes pa WHERE pa.part_id=p.id
+                ) WHERE lower(trim(attr_key)) IN (${spec.keys.map(() => "?").join(",")}) AND nullif(raw,'') IS NOT NULL
+                ORDER BY (attr_key=?) DESC, priority LIMIT 1
+              ) WHERE ${comparison}
+            )`);
+            params.push(spec.base, ...spec.keys, key);
+            if (comparison !== "0") params.push(op === "contains" ? "%" + val + "%" : threshold ?? val);
+            continue;
+          }
           const numVal = Number(val);
           const isNumeric = val.trim() !== "" && Number.isFinite(numVal);
 
@@ -678,15 +705,16 @@ export class PartsRepository {
   }
 
   async listDistinctAttributeValues(key: string): Promise<{ value: string; unit: string | null; count: number }[]> {
+    const keys = quantity(key)?.keys ?? [key];
     const { results } = await this.db
       .prepare(
         `SELECT value, unit, COUNT(*) AS cnt
          FROM part_attributes
-         WHERE key = ?
+         WHERE key IN (${keys.map(() => "?").join(",")})
          GROUP BY value, unit
          ORDER BY cnt DESC, value COLLATE NOCASE`,
       )
-      .bind(key)
+      .bind(...keys)
       .all<{ value: string; unit: string | null; cnt: number }>();
     return results.map((row) => ({ value: row.value, unit: row.unit, count: row.cnt }));
   }

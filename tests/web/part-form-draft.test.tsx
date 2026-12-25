@@ -36,3 +36,19 @@ it("blocks saving when specification definitions cannot be loaded",async()=>{
   fireEvent.submit(save.closest("form")!);
   expect(submit).not.toHaveBeenCalled();
 });
+
+it("allows typed prefixes in number definitions and keeps legacy values visible on edit",async()=>{
+  vi.mocked(apiClient.listCategoryAttributes).mockResolvedValue([{...def,key:"capacitance",label:"静電容量",dataType:"number",unit:"F"}]);
+  const submit=vi.fn(async()=>{});
+  const initialPart={...part,attributeValues:[],attributes:[{key:"capacitance",value:"47u",unit:"F"}]};
+  render(<MemoryRouter><PartForm categories={categories} tags={[]} statuses={[]} initialPart={initialPart} onSubmit={submit}/></MemoryRouter>);
+  const input=await screen.findByPlaceholderText("値を入力") as HTMLInputElement;
+  expect(input.value).toBe("47u");
+  fireEvent.change(input,{target:{value:"22uu"}});
+  fireEvent.click(screen.getByRole("button",{name:"保存"}));
+  expect(submit).not.toHaveBeenCalled();
+  fireEvent.change(input,{target:{value:"22u"}});
+  expect(input.value).toBe("22u");
+  fireEvent.click(screen.getByRole("button",{name:"保存"}));
+  await waitFor(()=>expect(submit).toHaveBeenCalledWith(expect.objectContaining({attributes:[expect.objectContaining({key:"capacitance",value:"22u",unit:"F"})]})));
+});
