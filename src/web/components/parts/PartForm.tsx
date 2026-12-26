@@ -14,7 +14,7 @@ type PartFormProps = {
   onSubmit: (input: PartWriteInput) => Promise<void>;
 };
 
-const emptyAttribute: PartAttribute = { key: "", label: "", value: "", unit: "" };
+const emptyAttribute: PartAttribute = { key: "", value: "", unit: "" };
 
 function numericValue(value: string, fallback = 0): number {
   if (value.trim() === "") return fallback;
@@ -42,7 +42,9 @@ export function PartForm({ categories, tags, statuses, initialPart, onSubmit }: 
   const [datasheetUrl, setDatasheetUrl] = useState(initialPart?.datasheetUrl ?? "");
   const [memo, setMemo] = useState(initialPart?.memo ?? "");
   const [lowStockThreshold, setLowStockThreshold] = useState(String(initialPart?.lowStockThreshold ?? 0));
-  const [attributes, setAttributes] = useState<PartAttribute[]>(initialPart ? readPartAttributes(initialPart) : [emptyAttribute]);
+  const [attributes, setAttributes] = useState<PartAttribute[]>(() =>
+    initialPart ? readPartAttributes(initialPart).map(a => ({ ...a, label: a.label || null })) : [emptyAttribute]
+  );
   const [selectedTagIds, setSelectedTagIds] = useState<number[]>(initialPart?.tags.map((tag) => tag.id) ?? []);
   const [newTags, setNewTags] = useState("");
   const [alternatives, setAlternatives] = useState<string[]>(initialPart?.alternatives?.map((a) => a.text) ?? []);
@@ -420,7 +422,10 @@ function AttributeRow({ attribute, onChange, onRemove }: AttributeRowProps) {
 
   return (
     <div ref={containerRef} className="grid gap-2 sm:grid-cols-3">
-      <input className={inputClass} placeholder="項目名（例: 周波数、電圧、インターフェース）" value={attribute.key} onChange={(event) => onChange({ key: event.target.value })} />
+      <input className={inputClass} placeholder="項目名（例: 周波数、電圧、インターフェース）" required={attribute.label != null && !!attribute.value.trim()} value={attribute.label ?? attribute.key}
+        onChange={event => onChange(attribute.label != null
+          ? { label: event.target.value }
+          : { key: event.target.value })} />
       <div className="relative">
         <input
           className={inputClass}

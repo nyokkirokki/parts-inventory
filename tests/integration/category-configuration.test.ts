@@ -43,3 +43,40 @@ it("rolls back a new specification if a later header statement fails",async()=>{
   expect((await c.request(path+"/attributes")).body.data).toEqual([]);
   expect((await c.request(path+"/headers")).body.data).toEqual([]);
 });
+
+it("detaches only explicitly selected category definitions and keeps values available for reuse", async () => {
+  const c = createTestClient();
+  const post = (path:string, data:unknown) => c.request("/api/"+path, {method:"POST",body:JSON.stringify(data)});
+  const id = (await post("categories",{name:"MCU test"})).body.data.id;
+  const other = (await post("categories",{name:"Other MCU test"})).body.data.id;
+  const base = "/api/categories/"+id;
+  const save = (data:unknown) => c.request(base+"/configuration",{method:"PUT",body:JSON.stringify(data)});
+  const attr = {key:"item-c4ij73",label:"実装形態",dataType:"text"};
+  const config = {attributes:[attr],headers:[{attributeIndex:0,label:attr.label}]};
+  expect((await save(config)).response.status).toBe(200);
+  const def = (await c.request(base+"/attributes")).body.data[0];
+  const part = {categoryId:id, modelNumber:"P1",name:"P1",stockQuantity:1,attributes:[{key:attr.key,value:"SMD"}]};
+  const partId = (await post("parts",part)).body.data.id;
+  const second = (await post("parts",{...part, modelNumber:"P2"})).body.data.id;
+  await c.db.prepare("DELETE FROM part_attributes WHERE part_id=?").bind(second).run();
+  await post("parts",{...part,categoryId:other,modelNumber:"P3",attributes:[{key:"other",value:"test"}]});
+  const empty = {attributes:[],headers:[]};
+  expect((await save(empty)).response.status).toBe(409);
+  expect((await save({...empty,deleteAttributeIds:[999999]})).response.status).toBe(400);
+  expect((await c.request(base+"/free-attributes")).body.data).toEqual([]);
+  const detach = {...empty,deleteAttributeIds:[def.id]};
+  await c.db.prepare("UPDATE part_attributes SET value='different' WHERE part_id=?").bind(partId).run();
+  expect((await save(detach)).response.status).toBe(409);
+  expect((await c.request(base+"/headers")).body.data).toHaveLength(1);
+  await c.db.prepare("UPDATE part_attributes SET value='SMD' WHERE part_id=?").bind(partId).run();
+  expect((await save(detach)).response.status).toBe(200);
+  for (const suffix of ["/headers","/attributes"]) expect((await c.request(base+suffix)).body.data).toEqual([]);
+  for (const pid of [partId,second]) {
+    const saved = (await c.request("/api/parts/"+pid)).body.data;
+    expect(saved.attributes).toMatchObject([{key:attr.key,label:attr.label,value:"SMD"}]);
+    expect(saved.attributeValues).toEqual([]);
+  }
+  expect((await c.request(base+"/free-attributes")).body.data).toEqual([{key:attr.key,label:attr.label,unit:null}]);
+  expect((await save(config)).response.status).toBe(200);
+  expect((await c.request("/api/parts/"+second)).body.data.attributeValues[0].valueText).toBe("SMD");
+});

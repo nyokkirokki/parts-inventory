@@ -31,6 +31,7 @@ export type AttributeDefinitionInput = z.infer<typeof attributeDefinitionSchema>
 export type CategoryListHeaderInput = z.infer<typeof categoryListHeaderSchema>;
 
 export const categoryConfigurationSchema = z.object({
+  deleteAttributeIds: z.array(z.number().int().positive()).max(100).optional(),
   attributes: z.array(attributeDefinitionSchema).max(100),
   headers: z.array(categoryListHeaderSchema.omit({ attributeDefinitionId: true }).extend({
     attributeIndex: z.number().int().nonnegative().optional(),

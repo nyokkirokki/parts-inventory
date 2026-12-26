@@ -156,3 +156,33 @@ it("loads the new source when switching directly between duplicates", async () =
   await screen.findByDisplayValue("A9-COPY");
   expect(screen.getByLabelText("親カテゴリ")).toHaveValue("2");
 });
+
+it("shows the free attribute label in edit mode without replacing its storage key", async () => {
+  vi.mocked(apiClient.listCategoryAttributes).mockResolvedValue([]);
+  const submit = vi.fn(async () => {});
+  const attr = {key:"item-c4ij73",label:"実装形態",value:"SMD"};
+  render(<MemoryRouter><PartForm categories={categories} tags={[]} statuses={[]} initialPart={{...part,attributeValues:[],attributes:[attr]}} onSubmit={submit}/></MemoryRouter>);
+  const save = screen.getByRole("button",{name:"保存"});
+  await waitFor(() => expect(save).toBeEnabled());
+  expect(screen.queryByDisplayValue(attr.key)).toBeNull();
+  fireEvent.change(screen.getByDisplayValue(attr.label), {target:{value:"実装方式"}});
+  fireEvent.click(save);
+  await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+    attributes:[expect.objectContaining({...attr,label:"実装方式"})],
+  })));
+});
+
+it("still submits newly typed free attribute names as keys", async () => {
+  vi.mocked(apiClient.listCategoryAttributes).mockResolvedValue([]);
+  const submit = vi.fn(async () => {});
+  render(<MemoryRouter><PartForm categories={categories} tags={[]} statuses={[]} onSubmit={submit}/></MemoryRouter>);
+  const save = screen.getByRole("button",{name:"保存"});
+  await waitFor(() => expect(save).toBeEnabled());
+  fireEvent.change(screen.getByLabelText("型番"),{target:{value:"A1"}});
+  fireEvent.change(screen.getByPlaceholderText(/^項目名/),{target:{value:"実装形態"}});
+  fireEvent.change(screen.getByPlaceholderText(/^値（例/),{target:{value:"SMD"}});
+  fireEvent.click(save);
+  await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+    attributes:[expect.objectContaining({key:"実装形態",value:"SMD"})],
+  })));
+});

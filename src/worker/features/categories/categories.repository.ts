@@ -164,6 +164,18 @@ export class CategoriesRepository {
   }
 
 
+  async listFreeAttributes(categoryId: number) {
+    const { results } = await this.db.prepare(`
+      SELECT a.key, coalesce(max(nullif(trim(a.label),'')), a.key) AS label,
+             CASE WHEN count(DISTINCT coalesce(a.unit,'')) = 1 THEN max(a.unit) END AS unit
+      FROM parts p JOIN part_attributes a ON a.part_id = p.id
+      WHERE p.category_id = ? AND p.archived_at IS NULL
+        AND NOT EXISTS (SELECT 1 FROM attribute_definitions d WHERE d.category_id = p.category_id AND d.key = a.key)
+      GROUP BY a.key ORDER BY label, a.key
+    `).bind(categoryId).all<{ key: string; label: string; unit: string | null }>();
+    return results;
+  }
+
   private async attributeStatements(categoryId: number, inputs: AttributeDefinitionInput[], preserveDefinitions = false): Promise<D1PreparedStatement[]> {
     if (!(await this.findById(categoryId))) {
       throw new AppError("CATEGORY_NOT_FOUND", "Category not found.", 404);
@@ -268,6 +280,41 @@ export class CategoriesRepository {
     await this.commitAttributeChanges(await this.attributeStatements(categoryId, inputs));
   }
 
+  // Run in the same batch as the configuration save. Preserve typed-only
+  // legacy data before the FK cascade and abort if the two copies disagree.
+  private detachDefinitions(categoryId: number, ids: number[]): D1PreparedStatement[] {
+    const targets = "SELECT id FROM attribute_definitions WHERE category_id=? AND id IN (SELECT value FROM json_each(?))";
+    const args = [categoryId, JSON.stringify(ids)] as const;
+    const value = "coalesce(nullif(v.value_text,''), CAST(v.value_number AS TEXT), v.display_value)";
+    return [
+      this.db.prepare(`
+        INSERT INTO part_attributes (part_id,key,label,value,unit)
+        SELECT v.part_id,d.key,d.label,${value},v.unit
+        FROM part_attribute_values v JOIN attribute_definitions d ON d.id=v.attribute_definition_id
+        WHERE d.id IN (${targets})
+        ON CONFLICT(part_id,key) DO NOTHING
+      `).bind(...args),
+      this.db.prepare(`
+        INSERT INTO attribute_change_guards (category_id,valid)
+        SELECT d.category_id,0 FROM attribute_definitions d
+        JOIN part_attribute_values v ON v.attribute_definition_id=d.id
+        JOIN parts p ON p.id=v.part_id
+        JOIN part_attributes a ON a.part_id=v.part_id AND a.key=d.key
+        WHERE d.id IN (${targets}) AND (p.category_id<>d.category_id
+          OR a.value IS NOT ${value} OR coalesce(a.unit,'')<>coalesce(v.unit,''))
+        LIMIT 1
+      `).bind(...args),
+      this.db.prepare(`
+        UPDATE part_attributes AS a SET label=d.label
+        FROM parts p JOIN attribute_definitions d ON d.category_id=p.category_id
+        WHERE p.id=a.part_id AND a.key=d.key AND d.id IN (${targets})
+          AND (coalesce(trim(a.label),'')='' OR a.label=a.key)
+      `).bind(...args),
+      this.db.prepare(`DELETE FROM category_list_headers WHERE category_id=? AND attribute_definition_id IN (${targets})`).bind(categoryId,...args),
+      this.db.prepare(`DELETE FROM attribute_definitions WHERE id IN (${targets})`).bind(...args),
+    ];
+  }
+
   // Definitions and headers are one D1 transaction. New headers resolve their
   // attribute by category-local key inside the batch, never by display label.
   async updateConfiguration(categoryId: number, input: CategoryConfigurationInput): Promise<void> {
@@ -275,9 +322,13 @@ export class CategoriesRepository {
     const existing = await this.listAttributeDefinitions(categoryId);
     const existingIds = new Set(existing.map(a => a.id));
     const existingByKey = new Map(existing.map(a => [a.key, a.id]));
-    // A display-settings save must never delete existing definitions.
-    if (existing.some(a => !attributes.some(v => v.id === a.id))) {
-      throw new AppError("ATTRIBUTE_IN_USE", "既存の仕様項目は削除せず、一覧を非表示にしてください。", 409);
+    const deleted = new Set(input.deleteAttributeIds ?? []);
+    const retained = new Set(attributes.map(a => a.id));
+    if ([...deleted].some(id => !existingIds.has(id) || retained.has(id))) {
+      throw new AppError("INVALID_ATTRIBUTE_ID", "削除対象の仕様項目が不正です。", 400);
+    }
+    if (existing.some(a => !retained.has(a.id) && !deleted.has(a.id))) {
+      throw new AppError("ATTRIBUTE_IN_USE", "設定が変更されています。再読み込みしてください。", 409);
     }
     const keys = new Set<string>();
     for (const a of attributes) {
@@ -297,7 +348,7 @@ export class CategoriesRepository {
     if (attributes.some(a => a.id !== undefined && !existingIds.has(a.id))) throw new AppError("INVALID_ATTRIBUTE_ID", "仕様項目の参照が不正です。", 400);
     const headers = input.headers;
     const oldHeaders = await this.listHeaders(categoryId);
-    const headerIds = new Set(oldHeaders.map(h => h.id));
+    const headerIds = new Set(oldHeaders.filter(h => !deleted.has(h.attributeDefinitionId ?? 0)).map(h => h.id));
     const ids = headers.flatMap(h => h.id === undefined ? [] : [h.id]);
     if (new Set(ids).size !== ids.length || ids.some(id => !headerIds.has(id))) throw new AppError("INVALID_HEADER_ID", "一覧表示列の参照が不正です。", 400);
     const targets = new Set<string>();
@@ -308,7 +359,8 @@ export class CategoriesRepository {
       if (targets.has(target)) throw new AppError("DUPLICATE_HEADER", "同じ一覧表示列を複数登録できません。", 400);
       targets.add(target);
     }
-    const statements = await this.attributeStatements(categoryId, attributes, true);
+    const statements = deleted.size ? this.detachDefinitions(categoryId, [...deleted]) : [];
+    statements.push(...await this.attributeStatements(categoryId, attributes, true));
     statements.push(this.db.prepare("DELETE FROM category_list_headers WHERE category_id=? AND id NOT IN (SELECT CAST(value AS INTEGER) FROM json_each(?))").bind(categoryId, JSON.stringify(ids)));
     for (const h of headers) {
       const key = h.attributeIndex === undefined ? null : attributes[h.attributeIndex].key!;

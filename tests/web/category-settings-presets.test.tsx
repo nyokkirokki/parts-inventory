@@ -4,20 +4,26 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { CategorySettingsPage } from "../../src/web/routes/CategorySettingsPage";
 import { apiClient } from "../../src/web/lib/api-client";
-vi.mock("../../src/web/lib/api-client",()=>({apiClient:{listCategories:vi.fn(),listCategoryAttributes:vi.fn(),listCategoryHeaders:vi.fn(),updateCategoryAttributes:vi.fn(),updateCategoryHeaders:vi.fn(),updateCategoryConfiguration:vi.fn()}}));
-afterEach(()=>{cleanup();vi.resetAllMocks();});
-function mount(){
+vi.mock("../../src/web/lib/api-client",()=>({apiClient:{listFreeAttributes:vi.fn(),listCategories:vi.fn(),listCategoryAttributes:vi.fn(),listCategoryHeaders:vi.fn(),updateCategoryAttributes:vi.fn(),updateCategoryHeaders:vi.fn(),updateCategoryConfiguration:vi.fn()}}));
+afterEach(()=>{cleanup();vi.restoreAllMocks();vi.resetAllMocks();});
+function mount(free: Awaited<ReturnType<typeof apiClient.listFreeAttributes>> = []){
+  vi.mocked(apiClient.listFreeAttributes).mockResolvedValue(free);
   vi.mocked(apiClient.listCategories).mockResolvedValue([{id:1,name:"抵抗",slug:"r",sortOrder:0,createdAt:"",updatedAt:""}]);
   vi.mocked(apiClient.listCategoryHeaders).mockResolvedValue([]);
   render(<MemoryRouter initialEntries={["/categories/1/settings"]}><Routes><Route path="/categories/:id/settings" element={<CategorySettingsPage/>}/></Routes></MemoryRouter>);
 }
-it("offers a dropdown for standard specifications and fills a new local definition",async()=>{
+it("only offers category-local free attributes, keeping the original key on save",async()=>{
   vi.mocked(apiClient.listCategoryAttributes).mockResolvedValue([]);
-  mount();
+  mount([{key:"item-c4ij73",label:"実装形態",unit:null}]);
   fireEvent.click(await screen.findByRole("button",{name:/仕様項目を追加/}));
-  fireEvent.change(screen.getByLabelText("仕様項目を選択"),{target:{value:"package"}});
-  expect(screen.getByDisplayValue("パッケージ")).toBeTruthy();
-  expect(apiClient.updateCategoryAttributes).not.toHaveBeenCalled();
+  expect(apiClient.listFreeAttributes).toHaveBeenCalledWith(1);
+  expect(screen.queryByRole("option",{name:"抵抗値"})).toBeNull();
+  fireEvent.change(screen.getByLabelText("仕様項目を選択"),{target:{value:"free:item-c4ij73"}});
+  expect((screen.getByPlaceholderText("例: 抵抗値") as HTMLInputElement).value).toBe("実装形態");
+  fireEvent.click(screen.getByRole("button",{name:"変更を保存"}));
+  await waitFor(()=>expect(apiClient.updateCategoryConfiguration).toHaveBeenCalledWith(1,expect.objectContaining({
+    attributes:[expect.objectContaining({key:"item-c4ij73",label:"実装形態"})],
+  })));
 });
 it("reuses a hidden existing specification instead of duplicating it",async()=>{
   vi.mocked(apiClient.listCategoryAttributes).mockResolvedValue([{id:8,categoryId:1,key:"old-package",label:"パッケージ",dataType:"text",isSearchable:true,sortOrder:0,createdAt:"",updatedAt:""}]);
@@ -46,16 +52,21 @@ it("hides an existing spec without deleting its definition or changing its key",
   expect(apiClient.updateCategoryHeaders).not.toHaveBeenCalled();
 });
 
-it("offers withstand voltage and material and reuses the existing rated voltage definition",async()=>{
+it("only deletes an existing definition after confirmation and save",async()=>{
   vi.mocked(apiClient.listCategoryAttributes).mockResolvedValue([{id:9,categoryId:1,key:"voltage",label:"定格電圧",dataType:"text",isSearchable:true,sortOrder:0,createdAt:"",updatedAt:""}]);
+  const confirm = vi.spyOn(window,"confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
   mount();
-  await screen.findByDisplayValue("定格電圧");
-  fireEvent.click(screen.getByRole("button",{name:/仕様項目を追加/}));
-  expect(screen.getByRole("option",{name:"耐圧"})).toBeTruthy();
-  expect(screen.getByRole("option",{name:"材質"})).toBeTruthy();
-  fireEvent.change(screen.getByLabelText("仕様項目を選択"),{target:{value:"rated_voltage"}});
-  expect(screen.getAllByDisplayValue("定格電圧")).toHaveLength(1);
-  expect(screen.queryByLabelText("仕様項目を選択")).toBeNull();
+  const remove = await screen.findByRole("button",{name:"削除"});
+  fireEvent.click(remove);
+  expect(screen.getByDisplayValue("定格電圧")).toBeTruthy();
+  fireEvent.click(remove);
+  expect(confirm).toHaveBeenCalledTimes(2);
+  expect(screen.queryByDisplayValue("定格電圧")).toBeNull();
+  expect(apiClient.updateCategoryConfiguration).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button",{name:"変更を保存"}));
+  await waitFor(()=>expect(apiClient.updateCategoryConfiguration).toHaveBeenCalledWith(1,{
+    deleteAttributeIds:[9],attributes:[],headers:[],
+  }));
 });
 
 it("saves the chosen order and keeps specification IDs tied to the correct headers", async()=>{
