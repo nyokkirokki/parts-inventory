@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import type { AttributeDefinition, Category, CategoryListHeader } from "@shared/types";
 import { Loading } from "../components/ui/Loading";
 import { apiClient } from "../lib/api-client";
-import { specificationIdentity } from "@shared/specification-identity";
+
 
 const FIELD_OPTIONS: { value: string; label: string }[] = [
   { value: "modelNumber", label: "型番・部品名" },
@@ -45,23 +45,6 @@ type UnifiedRow = {
   definitionLabel?: string;
   groupName?: string | null;
 };
-
-// Standard choices from the existing inventory schema, plus mounting style.
-const SPEC_PRESETS: { key: string; label: string; dataType: UnifiedRow["dataType"]; unit: string }[] = [
-  { key: "package", label: "パッケージ", dataType: "text", unit: "" },
-  { key: "mounting_type", label: "実装形態", dataType: "text", unit: "" },
-  { key: "resistance", label: "抵抗値", dataType: "number", unit: "Ω" },
-  { key: "capacitance", label: "静電容量", dataType: "number", unit: "F" },
-  { key: "voltage", label: "定格電圧", dataType: "number", unit: "V" },
-  { key: "rated_voltage", label: "耐圧", dataType: "number", unit: "V" },
-  { key: "material", label: "材質", dataType: "text", unit: "" },
-  { key: "tolerance", label: "許容差", dataType: "number", unit: "%" },
-  { key: "power_rating", label: "定格電力", dataType: "number", unit: "W" },
-  { key: "pins", label: "ピン数", dataType: "number", unit: "" },
-  { key: "supply_voltage", label: "電源電圧", dataType: "number", unit: "V" },
-  { key: "interface", label: "インターフェース", dataType: "text", unit: "" },
-  { key: "frequency", label: "周波数", dataType: "number", unit: "Hz" },
-];
 
 function mergeToRows(attrs: AttributeDefinition[], headers: CategoryListHeader[]): UnifiedRow[] {
   const rows: UnifiedRow[] = [];
@@ -129,6 +112,12 @@ export function CategorySettingsPage() {
   const { id: categoryIdStr } = useParams();
   const categoryId = Number(categoryIdStr);
 
+  return <CategorySettingsContent key={categoryId} categoryId={categoryId} />;
+}
+
+function CategorySettingsContent({ categoryId }: { categoryId: number }) {
+  const [deleteIds, setDeleteIds] = useState<number[]>([]);
+  const [freeAttributes, setFreeAttributes] = useState<Awaited<ReturnType<typeof apiClient.listFreeAttributes>>>([]);
   const [category, setCategory] = useState<Category | null>(null);
   const [rows, setRows] = useState<UnifiedRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -145,10 +134,12 @@ export function CategorySettingsPage() {
       apiClient.listCategories().then((cats) => cats.find((c) => c.id === categoryId) || null),
       apiClient.listCategoryAttributes(categoryId),
       apiClient.listCategoryHeaders(categoryId),
+      apiClient.listFreeAttributes(categoryId),
     ])
-      .then(([cat, attrData, headerData]) => {
+      .then(([cat, attrData, headerData, free]) => {
         if (!active) return;
         setCategory(cat);
+        setFreeAttributes(free);
         setRows(mergeToRows(attrData, headerData));
       })
       .catch((err) => { if (active) { setCategory(null); setError(err.message); } })
@@ -200,12 +191,16 @@ export function CategorySettingsPage() {
         sortOrder: i * 10,
         isVisible: r.isVisible,
       }));
-      await apiClient.updateCategoryConfiguration(categoryId, { attributes: attrInputs, headers: headerInputs });
-      const [savedAttrs, savedHeaders] = await Promise.all([
-        apiClient.listCategoryAttributes(categoryId), apiClient.listCategoryHeaders(categoryId),
+      await apiClient.updateCategoryConfiguration(categoryId, {
+        attributes: attrInputs, headers: headerInputs,
+        ...(deleteIds.length ? { deleteAttributeIds: deleteIds } : {}),
+      });
+      setDeleteIds([]);
+      const [savedAttrs, savedHeaders, free] = await Promise.all([
+        apiClient.listCategoryAttributes(categoryId), apiClient.listCategoryHeaders(categoryId), apiClient.listFreeAttributes(categoryId),
       ]);
 
-      // Reload unified state
+      setFreeAttributes(free);
       setRows(mergeToRows(savedAttrs, savedHeaders));
       setMessage("設定を保存しました。");
     } catch (err) {
@@ -231,11 +226,14 @@ export function CategorySettingsPage() {
   }
 
   function removeRow(index: number) {
-    setRows(prev => prev.flatMap((row, i) => {
-      if (i !== index) return [row];
-      // A persisted specification is inventory metadata, not just a column.
-      return row.rowType === "spec" && row.attributeId ? [{ ...row, isVisible: false }] : [];
-    }));
+    const row = rows[index];
+    const id = row.attributeId;
+    if (id != null) {
+      if (!window.confirm(`「${row.definitionLabel ?? row.label}」をこのカテゴリから削除しますか？\n変更を保存すると反映されます。登録済みの部品の値は自由入力欄に残ります。`)) return;
+      setDeleteIds(prev => [...prev, id]);
+    }
+    setMessage("");
+    setRows(prev => prev.filter((_, i) => i !== index));
   }
 
   function addBuiltin() {
@@ -262,19 +260,10 @@ export function CategorySettingsPage() {
         const id = Number(choice.slice(9));
         return prev.map(row => row.attributeId === id ? { ...row, isVisible: true } : row).filter((_, i) => i !== index);
       }
-      const preset = SPEC_PRESETS.find(item => item.key === choice);
-      if (!preset) return prev;
-      const identity = specificationIdentity(preset.key, preset.label);
-      const exact = prev.findIndex((row, i) => i !== index && row.rowType === "spec" &&
-        (row._originalKey === preset.key || row.label.trim() === preset.label));
-      const equivalent = prev.map((row,i)=>({row,i})).filter(({row,i})=>i!==index && row.rowType==="spec" && identity!==null &&
-        specificationIdentity(row._originalKey,row.definitionLabel??row.label)===identity);
-      const existing = exact >= 0 ? exact : equivalent.length===1 ? equivalent[0].i : -1;
-      if (existing >= 0) {
-        return prev.map((row, i) => i === existing ? { ...row, isVisible: true } : row).filter((_, i) => i !== index);
-      }
-      if(equivalent.length>1) return prev;
-      return prev.map((row, i) => i === index ? { ...row, label: preset.label, dataType: preset.dataType, unit: preset.unit, _originalKey: preset.key } : row);
+      const item = freeAttributes.find(a => "free:" + a.key === choice);
+      return prev.map((row, i) => i !== index ? row : {
+        ...row, label: item?.label ?? "", unit: item?.unit ?? "", _originalKey: item?.key,
+      });
     });
   }
 
@@ -293,6 +282,8 @@ export function CategorySettingsPage() {
     ]);
   }
 
+  const hidden = rows.filter(r => r.attributeId && !r.isVisible);
+  const usedKeys = new Set(rows.map(r => r._originalKey));
   if (isLoading) return <Loading />;
   if (!category) return <div role="alert" className="p-4 text-app-danger">{error || "カテゴリが見つかりません。"}</div>;
 
@@ -320,9 +311,9 @@ export function CategorySettingsPage() {
       <section className="panel-card">
         <div className="border-b border-slate-100 p-4">
           <h2 className="text-base font-bold text-slate-900">表示列・仕様項目</h2>
-          <p className="mt-1 text-xs text-slate-500">上下ボタンで並べ替えて保存すると、このカテゴリの一覧では上から順に左から表示されます。既存の仕様項目を一覧から外しても、登録済みの値は保持されます。</p>
+          <p className="mt-1 text-xs text-slate-500">上下ボタンで並べ替えて保存すると、このカテゴリの一覧では上から順に左から表示されます。削除した仕様項目の値は、各部品の自由入力欄に残ります。</p>
         </div>
-        <div className="space-y-3 p-4">
+        <fieldset disabled={isSaving} className="min-w-0 space-y-3 p-4">
           {rows.map((row, index) => (
             <div key={index} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
               <div className="mb-2 flex items-center gap-2 text-xs">
@@ -337,15 +328,15 @@ export function CategorySettingsPage() {
                   {!row.attributeId && !row.headerId && (
                     <label className="mb-2 grid gap-1 text-xs text-slate-600">
                       仕様項目を選択
-                      <select className="w-full rounded border border-slate-300 px-2 py-1.5 text-sm" value="" onChange={e => selectSpec(index, e.target.value)}>
-                        <option value="">選択するか、下に新規入力してください</option>
-                        <optgroup label="既存の仕様項目">
-                          {rows.filter(other => other.rowType === "spec" && other.attributeId && !other.isVisible).map(other =>
-                            <option key={other.attributeId} value={`existing:${other.attributeId}`}>{other.label}</option>)}
-                        </optgroup>
-                        <optgroup label="標準の仕様項目">
-                          {SPEC_PRESETS.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}
-                        </optgroup>
+                      <select className="w-full rounded border border-slate-300 px-2 py-1.5 text-sm"
+                        value={row._originalKey ? "free:" + row._originalKey : ""}
+                        onChange={e => selectSpec(index, e.target.value)}>
+                        <option value="">新規入力（下に項目名を入力）</option>
+                        {hidden.length > 0 && <optgroup label="一覧から外した仕様項目">
+                          {hidden.map(other => <option key={other.attributeId} value={`existing:${other.attributeId}`}>{other.label}</option>)}
+                        </optgroup>}
+                        {freeAttributes.filter(a => a.key === row._originalKey || !usedKeys.has(a.key)).map(a =>
+                          <option key={a.key} value={"free:" + a.key}>{a.label}</option>)}
                       </select>
                     </label>
                   )}
@@ -355,6 +346,7 @@ export function CategorySettingsPage() {
             </div>
           ))}
 
+          {deleteIds.length > 0 && <p role="status" className="text-sm font-medium">保存時に仕様項目を{deleteIds.length}件削除します。</p>}
           {rows.length === 0 && (
             <p className="py-6 text-center text-sm text-slate-400">まだ項目がありません。下のボタンから追加してください。</p>
           )}
@@ -373,7 +365,7 @@ export function CategorySettingsPage() {
               ＋ 仕様項目を追加
             </button>
           </div>
-        </div>
+        </fieldset>
       </section>
     </div>
   );
@@ -502,7 +494,7 @@ function RowFooter({
   showSearchable?: boolean;
 }) {
   return (
-    <div className="flex items-center justify-between border-t border-slate-200 pt-2">
+    <div className="flex flex-wrap gap-3 items-center justify-between border-t border-slate-200 pt-2">
       <div className="flex items-center gap-4">
         <label className="flex items-center gap-2 text-xs font-medium text-slate-600">
           <input
@@ -523,7 +515,12 @@ function RowFooter({
           </label>
         )}
       </div>
-      <button className="text-xs font-medium text-app-danger hover:underline" onClick={() => onRemove(index)}>{row.rowType === "spec" && row.attributeId ? "一覧から外す" : "削除"}</button>
+      <div className="flex flex-wrap gap-2 text-xs font-medium">
+        {row.attributeId != null && <button type="button" className="btn" disabled={!row.isVisible} onClick={() => onUpdate(index, { isVisible: false })}>一覧から外す</button>}
+        <button type="button" className="rounded border border-red-700 bg-red-700 px-3 py-2 text-white hover:bg-red-800" onClick={() => onRemove(index)}>
+          {row.attributeId != null ? "仕様項目を削除" : "削除"}
+        </button>
+      </div>
     </div>
   );
 }

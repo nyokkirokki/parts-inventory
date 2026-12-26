@@ -40,6 +40,11 @@ categoriesRoutes.delete("/:id", async (c) => {
   return c.json({ data: { ok: true } });
 });
 
+categoriesRoutes.get("/:id/free-attributes", async (c) => {
+  const repository = new CategoriesRepository(getDb(c.env));
+  return c.json({ data: await repository.listFreeAttributes(Number(c.req.param("id"))) });
+});
+
 categoriesRoutes.get("/:id/attributes", async (c) => {
   const id = Number(c.req.param("id"));
   const repository = new CategoriesRepository(getDb(c.env));

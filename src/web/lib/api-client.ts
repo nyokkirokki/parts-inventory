@@ -279,6 +279,9 @@ export const apiClient = {
     const query = options?.force ? "?force=true" : "";
     return request<{ ok: true }>(`/api/categories/${id}${query}`, { method: "DELETE" });
   },
+  listFreeAttributes(id: number) {
+    return request<{key: string; label: string; unit: string | null}[]>(`/api/categories/${id}/free-attributes`, {cache:"no-store"});
+  },
   listCategoryAttributes(id: number, refresh = true) {
     return request<AttributeDefinition[]>(`/api/categories/${id}/attributes`, refresh ? {cache:"no-store"} : {});
   },
@@ -291,7 +294,7 @@ export const apiClient = {
   updateCategoryHeaders(id: number, input: Partial<CategoryListHeader>[]) {
     return request<{ ok: true }>(`/api/categories/${id}/headers`, { method: "PUT", body: JSON.stringify(input) });
   },
-  updateCategoryConfiguration(id: number, input: { attributes: Partial<AttributeDefinition>[]; headers: (Omit<Partial<CategoryListHeader>, "attributeDefinitionId"> & { attributeIndex?: number })[] }) {
+  updateCategoryConfiguration(id: number, input: { deleteAttributeIds?: number[]; attributes: Partial<AttributeDefinition>[]; headers: (Omit<Partial<CategoryListHeader>, "attributeDefinitionId"> & { attributeIndex?: number })[] }) {
     return request<{ ok: true }>(`/api/categories/${id}/configuration`, { method: "PUT", body: JSON.stringify(input) });
   },
   listLocations() {
