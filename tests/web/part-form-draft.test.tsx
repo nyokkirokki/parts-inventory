@@ -1,11 +1,20 @@
 // @vitest-environment jsdom
 import {cleanup,fireEvent,render,screen,waitFor} from "@testing-library/react";
-import {MemoryRouter} from "react-router-dom";
+import "@testing-library/jest-dom/vitest";
+import { PartCreatePage } from "../../src/web/routes/PartCreatePage";
+import {Link, MemoryRouter, Route, Routes} from "react-router-dom";
 import {afterEach,expect,it,vi} from "vitest";
 import {PartForm} from "../../src/web/components/parts/PartForm";
 import {apiClient} from "../../src/web/lib/api-client";
 import type {AttributeDefinition,PartDetail} from "../../src/shared/types";
-vi.mock("../../src/web/lib/api-client",()=>({apiClient:{listCategoryAttributes:vi.fn(),listAttributeValues:vi.fn()}}));
+vi.mock("../../src/web/lib/api-client",()=>({apiClient: {
+  listCategoryAttributes: vi.fn(),
+  listAttributeValues: vi.fn(),
+  listCategories: async () => hierarchy,
+  listTags: async () => [],
+  listStatuses: async () => [],
+  getPart: async (id: number) => ({ ...part, id, categoryId: id === 8 ? 3 : 2, modelNumber: "A" + id }),
+}}));
 afterEach(()=>{cleanup();vi.resetAllMocks();});
 const base={sortOrder:0,createdAt:"",updatedAt:""};
 const categories=[{...base,id:1,name:"IC",slug:"ic"},{...base,id:2,name:"抵抗",slug:"r"}];
@@ -115,4 +124,35 @@ it("restores an existing child and clears it when switching parents", async () =
   await waitFor(() => expect(save.disabled).toBe(false));
   fireEvent.click(save);
   await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({categoryId:5})));
+});
+
+function renderDuplicate() {
+  vi.mocked(apiClient.listCategoryAttributes).mockResolvedValue([]);
+  render(
+    <MemoryRouter initialEntries={["/parts/new?duplicate=8"]}>
+      <Link to="/parts/new">新規作成</Link>
+      <Link to="/parts/new?duplicate=9">別の部品を複製</Link>
+      <Routes>
+        <Route path="/parts/new" element={<PartCreatePage />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+it("clears the copied part and child category when opening a fresh form", async () => {
+  renderDuplicate();
+  await screen.findByDisplayValue("A8-COPY");
+  expect(screen.getByLabelText("子カテゴリ")).toHaveValue("3");
+  fireEvent.click(screen.getByText("新規作成"));
+  await waitFor(() => expect(screen.getByLabelText("型番")).toHaveValue(""));
+  expect(screen.getByLabelText("親カテゴリ")).toHaveValue("1");
+  expect(screen.getByLabelText("子カテゴリ")).toHaveValue("1");
+});
+
+it("loads the new source when switching directly between duplicates", async () => {
+  renderDuplicate();
+  await screen.findByDisplayValue("A8-COPY");
+  fireEvent.click(screen.getByText("別の部品を複製"));
+  await screen.findByDisplayValue("A9-COPY");
+  expect(screen.getByLabelText("親カテゴリ")).toHaveValue("2");
 });
