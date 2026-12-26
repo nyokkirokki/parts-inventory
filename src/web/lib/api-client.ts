@@ -1,3 +1,4 @@
+import type { AccessRole } from "@shared/access";
 import type { AttributeDefinition, BugReport, Category, CategoryListHeader, Location, PartDetail, PartsAnalytics, PartStatus, PartSummary, PartWriteInput, ProjectDetail, ProjectSummary, ProjectWriteInput, Tag } from "@shared/types";
 
 type ApiEnvelope<T> = { data: T };
@@ -217,6 +218,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const apiClient = {
+  session() {
+    return request<{ role: AccessRole }>("/api/session", { cache: "no-store" });
+  },
   createBugReport(input: BugReportInput) {
     return request<BugReport>("/api/bug-reports", { method: "POST", body: JSON.stringify(input) });
   },

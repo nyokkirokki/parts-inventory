@@ -1,3 +1,4 @@
+import { useAccess } from "../lib/access";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import type { ProjectSummary } from "@shared/types";
@@ -6,6 +7,7 @@ import { apiClient } from "../lib/api-client";
 import { formatDate, formatPrice } from "../lib/format";
 
 export function ProjectsListPage() {
+  const { canEdit } = useAccess();
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(true);
@@ -29,7 +31,7 @@ export function ProjectsListPage() {
             <h1 className="text-lg font-bold text-slate-950">プロジェクト</h1>
             <p className="mt-1 text-xs text-slate-500">プロジェクトごとの使用部品と費用を管理します。</p>
           </div>
-          <Link to="/projects/new" className="btn btn-primary">新規作成</Link>
+          {canEdit && <Link to="/projects/new" className="btn btn-primary">新規作成</Link>}
         </div>
       </section>
 
@@ -92,7 +94,7 @@ export function ProjectsListPage() {
                   </dl>
                   <div className="mt-3 flex flex-wrap gap-2">
                     <Link className="btn" to={`/projects/${p.id}`}>詳細</Link>
-                    <Link className="btn" to={`/projects/${p.id}/edit`}>編集</Link>
+                    {canEdit && <Link className="btn" to={`/projects/${p.id}/edit`}>編集</Link>}
                   </div>
                 </article>
               ))}

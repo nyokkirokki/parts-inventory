@@ -1,4 +1,6 @@
 import { createMiddleware } from "hono/factory";
+import { isBlocked } from "./auth-limit";
+import type { AccessRole } from "@shared/access";
 import type { Env } from "../types";
 
 const REALM = "electronics-inventory";
@@ -52,7 +54,8 @@ function parseBasicAuthorization(header: string | undefined): { user: string; pa
   if (!header?.startsWith("Basic ")) return null;
 
   try {
-    const decoded = atob(header.slice("Basic ".length));
+    const bytes = Uint8Array.from(atob(header.slice("Basic ".length)), c => c.charCodeAt(0));
+    const decoded = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     const separator = decoded.indexOf(":");
     if (separator < 0) return null;
 
@@ -81,19 +84,39 @@ export const requireBasicAuth = createMiddleware<Env>(async (c, next) => {
     );
   }
 
-  const credentials = parseBasicAuthorization(c.req.header("authorization"));
-  if (
-    !credentials ||
-    !timingSafeEqual(credentials.user, configuredUser) ||
-    !timingSafeEqual(credentials.password, configuredPassword)
-  ) {
-    // This is still a 401 challenge, not an authentication bypass. Ordinary
-    // pages/APIs and GET /api/logout keep their existing protection and body.
-    if (c.req.method === "POST" && c.req.path === "/api/logout") {
-      return logoutChallenge();
-    }
-    return unauthorized();
-  }
+  // Logout always challenges, even with a valid password. Never count it.
+  if (c.req.method === "POST" && c.req.path === "/api/logout") return next();
 
+  const accounts: [AccessRole, string | undefined, string | undefined][] = [
+    ["admin", configuredUser, configuredPassword],
+    ["editor", c.env.BASIC_AUTH_EDITOR_USER?.trim(), c.env.BASIC_AUTH_EDITOR_PASSWORD?.trim()],
+    ["viewer", c.env.BASIC_AUTH_VIEWER_USER?.trim(), c.env.BASIC_AUTH_VIEWER_PASSWORD?.trim()],
+  ];
+  const header = c.req.header("authorization");
+  const credentials = parseBasicAuthorization(header);
+  let role: AccessRole | undefined;
+  const users = new Set<string>();
+  for (const [access, user, password] of accounts) {
+    if (!user && !password) continue;
+    if (!user || !password || users.has(user) || user.includes(":")) {
+      return c.json({ error: { code: "INVALID_AUTH_CONFIG", message: "認証設定を確認してください。" } }, 500);
+    }
+    users.add(user);
+    if (credentials) {
+      const userMatches = timingSafeEqual(credentials.user, user);
+      const passwordMatches = timingSafeEqual(credentials.password, password);
+      if (userMatches && passwordMatches) role = access;
+    }
+  }
+  // A missing header is the browser's initial challenge, not a bad password.
+  const address = c.req.header("cf-connecting-ip")?.trim() || "unknown";
+  if (await isBlocked(c.env.DB, address, !!header && !role)) {
+    const message = "現在ログインできません。しばらくしてから再度お試しください。";
+    return c.req.path.startsWith("/api/")
+      ? c.json({ error: { code: "AUTH_BLOCKED", message } }, 429)
+      : c.text(message, 429);
+  }
+  if (!role) return unauthorized();
+  c.set("role", role);
   await next();
 });

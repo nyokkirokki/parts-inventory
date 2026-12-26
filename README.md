@@ -121,7 +121,31 @@ pnpm wrangler secret put BASIC_AUTH_PASSWORD
 pnpm wrangler deploy
 ```
 
+### 認証・権限と定期処理
+
+デプロイ前に対象のD1とバックアップを確認し、必ず `pnpm db:migrate:remote` で
+`0017_auth_limits.sql` まで適用してください。認証処理がこのテーブルを使います。
+
+| 権限 | Cloudflare Secrets（ユーザー名 / パスワード） | 操作 |
+| --- | --- | --- |
+| 管理者 | BASIC_AUTH_USER / BASIC_AUTH_PASSWORD | 従来の全操作。削除、復元、一括操作、設定、インポート、エクスポートを含む |
+| 編集者 | BASIC_AUTH_EDITOR_USER / BASIC_AUTH_EDITOR_PASSWORD | 閲覧、部品・プロジェクトの作成と編集、在庫調整、不具合報告 |
+| 閲覧者 | BASIC_AUTH_VIEWER_USER / BASIC_AUTH_VIEWER_PASSWORD | 在庫、プロジェクト、統計などの閲覧 |
+
+追加の2組は任意です。ユーザー名は重複不可で、コロンは使用できません。各組を同時に設定してください。
+片方だけの設定やユーザー名の重複は認証設定エラーになります。新しい権限を配布する場合は、
+共有済みの管理者パスワードも更新してください。実際の値はリポジトリに保存しません。
+
+Cloudflareの接続元IPごとに認証失敗を集計します。同じネットワークの利用者は制限を共有する場合があります。
+認証ヘッダーのない初回アクセスとログアウトは失敗に含めません。ローカル環境で接続元ヘッダーがない場合は共通枠です。
+通常の認証ではD1に対する参照が1回増えます。
+
+毎時7分（UTC）に期限切れの認証記録と、作成から90日以上の不具合報告の控えを削除します。
+GitHub Issueは削除しません。デプロイ後はCronの実行履歴と失敗の有無を確認してください。
+
 ## API
+
+- `GET /api/session` （現在の権限）
 
 - `GET /api/health`
 - `GET /api/parts`

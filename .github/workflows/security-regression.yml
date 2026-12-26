@@ -13,12 +13,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 10.34.9
           run_install: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "24"
           cache: pnpm
@@ -26,6 +28,8 @@ jobs:
         run: node scripts/sheetjs-integrity.mjs
       - name: Test supply-chain integrity recovery invariants
         run: node --test tests/sheetjs-integrity.test.mjs
+      - name: Audit browser test dependencies
+        run: npm audit --prefix e2e --package-lock-only --audit-level high
       - name: Install immutable dependencies
         run: pnpm install --frozen-lockfile
       - name: Authorized preview safety tests
@@ -47,9 +51,9 @@ jobs:
           cp -r dist/client "$RUNNER_TEMP/preview-artifact/assets"
           cp -r migrations "$RUNNER_TEMP/preview-artifact/migrations"
           PREVIEW_ARTIFACT="$RUNNER_TEMP/preview-artifact" node --input-type=module -e 'import { validateArtifact } from "./scripts/preview-deploy.mjs"; validateArtifact(process.env.PREVIEW_ARTIFACT);'
-      - name: Fail CI on high-severity production advisories
-        run: pnpm audit --prod --audit-level high
-      - name: Full production advisory report (informational)
+      - name: Fail CI on high-severity production or development advisories
+        run: pnpm audit --audit-level high
+      - name: Full advisory report (informational)
         if: always()
         continue-on-error: true
-        run: pnpm audit --prod --audit-level low
+        run: pnpm audit --audit-level low
