@@ -6,10 +6,10 @@ import { CategorySettingsPage } from "../../src/web/routes/CategorySettingsPage"
 import { apiClient } from "../../src/web/lib/api-client";
 vi.mock("../../src/web/lib/api-client",()=>({apiClient:{listFreeAttributes:vi.fn(),listCategories:vi.fn(),listCategoryAttributes:vi.fn(),listCategoryHeaders:vi.fn(),updateCategoryAttributes:vi.fn(),updateCategoryHeaders:vi.fn(),updateCategoryConfiguration:vi.fn()}}));
 afterEach(()=>{cleanup();vi.restoreAllMocks();vi.resetAllMocks();});
-function mount(free: Awaited<ReturnType<typeof apiClient.listFreeAttributes>> = []){
+function mount(free: Awaited<ReturnType<typeof apiClient.listFreeAttributes>> = [], headers: Awaited<ReturnType<typeof apiClient.listCategoryHeaders>> = []){
   vi.mocked(apiClient.listFreeAttributes).mockResolvedValue(free);
   vi.mocked(apiClient.listCategories).mockResolvedValue([{id:1,name:"抵抗",slug:"r",sortOrder:0,createdAt:"",updatedAt:""}]);
-  vi.mocked(apiClient.listCategoryHeaders).mockResolvedValue([]);
+  vi.mocked(apiClient.listCategoryHeaders).mockResolvedValue(headers);
   render(<MemoryRouter initialEntries={["/categories/1/settings"]}><Routes><Route path="/categories/:id/settings" element={<CategorySettingsPage/>}/></Routes></MemoryRouter>);
 }
 it("only offers category-local free attributes, keeping the original key on save",async()=>{
@@ -39,7 +39,7 @@ it("reuses a hidden existing specification instead of duplicating it",async()=>{
 it("hides an existing spec without deleting its definition or changing its key",async()=>{
   const definition={id:8,categoryId:1,key:"old-package",label:"パッケージ",dataType:"text" as const,isSearchable:true,sortOrder:0,createdAt:"",updatedAt:""};
   vi.mocked(apiClient.listCategoryAttributes).mockResolvedValue([definition]);
-  mount();
+  mount([], [{id:11,categoryId:1,attributeDefinitionId:8,attributeDefinition:definition,label:definition.label,isVisible:true,sortOrder:0}]);
   vi.mocked(apiClient.updateCategoryConfiguration).mockResolvedValue({ok:true});
   await screen.findByDisplayValue("パッケージ");
   fireEvent.click(screen.getByRole("button",{name:"一覧から外す"}));
@@ -53,15 +53,18 @@ it("hides an existing spec without deleting its definition or changing its key",
 });
 
 it("only deletes an existing definition after confirmation and save",async()=>{
-  vi.mocked(apiClient.listCategoryAttributes).mockResolvedValue([{id:9,categoryId:1,key:"voltage",label:"定格電圧",dataType:"text",isSearchable:true,sortOrder:0,createdAt:"",updatedAt:""}]);
+  const definition = {id:9,categoryId:1,key:"max_input_voltage",label:"最大入力電圧",dataType:"number" as const,unit:"V",isSearchable:true,sortOrder:20,createdAt:"",updatedAt:""};
+  vi.mocked(apiClient.listCategoryAttributes).mockResolvedValueOnce([definition]).mockResolvedValue([]);
   const confirm = vi.spyOn(window,"confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
-  mount();
-  const remove = await screen.findByRole("button",{name:"削除"});
+  mount([], [{id:12,categoryId:1,attributeDefinitionId:9,attributeDefinition:definition,label:definition.label,isVisible:true,sortOrder:20}]);
+  const remove = await screen.findByRole("button",{name:"仕様項目を削除"});
+  expect(screen.getByRole("button",{name:"一覧から外す"})).toBeTruthy();
+  vi.mocked(apiClient.listCategoryHeaders).mockResolvedValue([]);
   fireEvent.click(remove);
-  expect(screen.getByDisplayValue("定格電圧")).toBeTruthy();
+  expect(screen.getByDisplayValue("最大入力電圧")).toBeTruthy();
   fireEvent.click(remove);
   expect(confirm).toHaveBeenCalledTimes(2);
-  expect(screen.queryByDisplayValue("定格電圧")).toBeNull();
+  expect(screen.queryByDisplayValue("最大入力電圧")).toBeNull();
   expect(apiClient.updateCategoryConfiguration).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button",{name:"変更を保存"}));
   await waitFor(()=>expect(apiClient.updateCategoryConfiguration).toHaveBeenCalledWith(1,{

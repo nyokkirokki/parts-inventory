@@ -1,3 +1,4 @@
+import { useAccess } from "../../lib/access";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import type { ProjectSummary } from "@shared/types";
@@ -6,6 +7,7 @@ import { formatPrice } from "../../lib/format";
 import { inputClass } from "../ui/Field";
 
 export function PartProjectsPanel({ partId }: { partId: number }) {
+  const { canEdit } = useAccess();
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [linkedProjects, setLinkedProjects] = useState<ProjectSummary[]>([]);
   const [projectId, setProjectId] = useState<number | "">("");
@@ -67,7 +69,7 @@ export function PartProjectsPanel({ partId }: { partId: number }) {
           <h2 className="text-sm font-semibold">関連プロジェクト</h2>
           <p className="mt-1 text-xs text-slate-500">この部品を使用しているプロジェクトです。</p>
         </div>
-        <Link to="/projects/new" className="btn">新規プロジェクト</Link>
+        {canEdit && <Link to="/projects/new" className="btn">新規プロジェクト</Link>}
       </div>
 
       {linkedProjects.length > 0 ? (
@@ -95,7 +97,7 @@ export function PartProjectsPanel({ partId }: { partId: number }) {
         </p>
       )}
 
-      <form onSubmit={addToProject} className="mt-4 grid gap-2 rounded-lg border border-slate-200 p-3 sm:grid-cols-[minmax(180px,1fr)_100px_minmax(160px,1fr)_auto] sm:items-end">
+      {canEdit && <form onSubmit={addToProject} className="mt-4 grid gap-2 rounded-lg border border-slate-200 p-3 sm:grid-cols-[minmax(180px,1fr)_100px_minmax(160px,1fr)_auto] sm:items-end">
         <label className="grid gap-1">
           <span className="text-xs font-medium text-slate-600">既存プロジェクトに追加</span>
           <select
@@ -123,7 +125,7 @@ export function PartProjectsPanel({ partId }: { partId: number }) {
         >
           {isSaving ? "追加中..." : "追加"}
         </button>
-      </form>
+      </form>}
       {candidates.length === 0 && projects.length > 0 && (
         <p className="mt-2 text-xs text-slate-500">すべてのプロジェクトに紐づいています。</p>
       )}

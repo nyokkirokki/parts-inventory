@@ -346,7 +346,7 @@ function CategorySettingsContent({ categoryId }: { categoryId: number }) {
             </div>
           ))}
 
-          {deleteIds.length > 0 && <p role="status" className="text-sm text-app-danger">保存時に仕様項目を{deleteIds.length}件削除します。</p>}
+          {deleteIds.length > 0 && <p role="status" className="text-sm font-medium">保存時に仕様項目を{deleteIds.length}件削除します。</p>}
           {rows.length === 0 && (
             <p className="py-6 text-center text-sm text-slate-400">まだ項目がありません。下のボタンから追加してください。</p>
           )}
@@ -515,9 +515,11 @@ function RowFooter({
           </label>
         )}
       </div>
-      <div className="flex gap-4 text-xs font-medium">
-        {row.attributeId != null && <button className="hover:underline" onClick={() => onUpdate(index, { isVisible: false })}>一覧から外す</button>}
-        <button className="text-app-danger hover:underline" onClick={() => onRemove(index)}>削除</button>
+      <div className="flex flex-wrap gap-2 text-xs font-medium">
+        {row.attributeId != null && <button type="button" className="btn" disabled={!row.isVisible} onClick={() => onUpdate(index, { isVisible: false })}>一覧から外す</button>}
+        <button type="button" className="rounded border border-red-700 bg-red-700 px-3 py-2 text-white hover:bg-red-800" onClick={() => onRemove(index)}>
+          {row.attributeId != null ? "仕様項目を削除" : "削除"}
+        </button>
       </div>
     </div>
   );

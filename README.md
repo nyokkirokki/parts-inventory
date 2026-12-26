@@ -121,7 +121,29 @@ pnpm wrangler secret put BASIC_AUTH_PASSWORD
 pnpm wrangler deploy
 ```
 
+### 認証・権限と定期処理
+
+| 権限 | Cloudflare Secrets（ユーザー名 / パスワード） | 操作 |
+| --- | --- | --- |
+| 管理者 | BASIC_AUTH_USER / BASIC_AUTH_PASSWORD | 従来の全操作。削除、復元、一括操作、設定、インポート、エクスポートを含む |
+| 編集者 | BASIC_AUTH_EDITOR_USER / BASIC_AUTH_EDITOR_PASSWORD | 閲覧、部品・プロジェクトの作成と編集、在庫調整、不具合報告 |
+| 閲覧者 | BASIC_AUTH_VIEWER_USER / BASIC_AUTH_VIEWER_PASSWORD | 在庫、プロジェクト、統計などの閲覧 |
+
+追加の2組は任意です。ユーザー名は重複不可で、コロンは使用できません。各組を同時に設定してください。
+追加アカウントの設定が不完全な場合、そのアカウントだけが無効になります。管理者とユーザー名が重複した場合は管理者を維持し、編集者と閲覧者の名前が重複した場合は両方を無効にします。管理者の設定不備では全員のアクセスを拒否します。
+認証情報を環境変数に設定した状態で `pnpm verify:cloudflare-secrets` を実行すると、設定不備を値の出力なしで検出できます。
+`pnpm run deploy` でも認証環境変数がある場合は移行前に検証します。Cloudflare にのみ保存された値は検証できません。
+新しい権限を配布する場合は、
+共有済みの管理者パスワードも更新してください。実際の値はリポジトリに保存しません。
+
+Basic認証と権限判定はD1に依存しません。アプリ内で認証失敗回数による一時停止は行いません。
+
+毎時7分（UTC）に作成から90日以上の不具合報告の控えを削除します。
+GitHub Issueは削除しません。デプロイ後はCronの実行履歴と失敗の有無を確認してください。
+
 ## API
+
+- `GET /api/session` （現在の権限）
 
 - `GET /api/health`
 - `GET /api/parts`

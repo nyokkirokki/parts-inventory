@@ -80,3 +80,24 @@ it("detaches only explicitly selected category definitions and keeps values avai
   expect((await save(config)).response.status).toBe(200);
   expect((await c.request("/api/parts/"+second)).body.data.attributeValues[0].valueText).toBe("SMD");
 });
+
+it("removes a visible numeric specification while keeping the voltage and unit on the part", async () => {
+  const c = createTestClient();
+  const id = (await c.request("/api/categories",{method:"POST",body:JSON.stringify({name:"電源テスト"})})).body.data.id;
+  const path = "/api/categories/" + id;
+  const save = (data:unknown) => c.request(path+"/configuration",{method:"PUT",body:JSON.stringify(data)});
+  const voltage = {key:"max_input_voltage",label:"最大入力電圧",dataType:"number",unit:"V"};
+  const builtin = {fieldKey:"modelNumber",label:"型番"};
+  expect((await save({attributes:[voltage],headers:[builtin,{attributeIndex:0,label:voltage.label,isVisible:true}]})).response.status).toBe(200);
+  const definition = (await c.request(path+"/attributes")).body.data[0];
+  const part = await c.request("/api/parts",{method:"POST",body:JSON.stringify({
+    categoryId:id,modelNumber:"TEST12",name:"電源",stockQuantity:1,
+    attributes:[{key:voltage.key,label:voltage.label,value:"12",unit:"V"}],
+  })});
+  expect(part.response.status).toBe(201);
+  expect((await save({attributes:[],headers:[builtin],deleteAttributeIds:[definition.id]})).response.status).toBe(200);
+  expect((await c.request(path+"/attributes")).body.data).toEqual([]);
+  expect((await c.request(path+"/headers")).body.data).toMatchObject([builtin]);
+  const saved = (await c.request("/api/parts/"+part.body.data.id)).body.data;
+  expect(saved.attributes).toMatchObject([{key:voltage.key,label:voltage.label,value:"12",unit:"V"}]);
+});

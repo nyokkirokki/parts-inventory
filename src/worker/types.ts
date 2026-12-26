@@ -1,8 +1,15 @@
+import type { AccessRole } from "@shared/access";
+
 export type Env = {
+  Variables: { role: AccessRole };
   Bindings: {
     DB: D1Database;
     BASIC_AUTH_USER?: string;
     BASIC_AUTH_PASSWORD?: string;
+    BASIC_AUTH_EDITOR_USER?: string;
+    BASIC_AUTH_EDITOR_PASSWORD?: string;
+    BASIC_AUTH_VIEWER_USER?: string;
+    BASIC_AUTH_VIEWER_PASSWORD?: string;
     GITHUB_TOKEN?: string;
     GITHUB_REPOSITORY?: string;
     GITHUB_ISSUE_ASSIGNEE?: string;

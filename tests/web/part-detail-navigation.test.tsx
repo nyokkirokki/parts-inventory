@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { AccessContext } from "../../src/web/lib/access";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
@@ -21,7 +22,7 @@ it("never exposes the previous part's delete action after navigation fails", asy
     if (id === 1) return part(1);
     throw new Error("部品が見つかりません");
   });
-  render(<MemoryRouter initialEntries={["/parts/1"]}><Link to="/parts/2">次の部品</Link><Routes><Route path="/parts/:id" element={<PartDetailPage />} /></Routes></MemoryRouter>);
+  render(<AccessContext.Provider value="admin"><MemoryRouter initialEntries={["/parts/1"]}><Link to="/parts/2">次の部品</Link><Routes><Route path="/parts/:id" element={<PartDetailPage />} /></Routes></MemoryRouter></AccessContext.Provider>);
   await screen.findByRole("heading", {name:"Part-1"});
   fireEvent.click(screen.getByRole("link", {name:"次の部品"}));
   expect(screen.queryByRole("button", {name:"削除"})).toBeNull();
@@ -32,7 +33,7 @@ it("never exposes the previous part's delete action after navigation fails", asy
 it("ignores a late response from the previous route", async () => {
   let finish: (value: PartDetail) => void = () => {};
   vi.mocked(apiClient.getPart).mockImplementation((id) => id === 1 ? new Promise<PartDetail>((resolve) => { finish = resolve; }) : Promise.resolve(part(2)));
-  render(<MemoryRouter initialEntries={["/parts/1"]}><Link to="/parts/2">次の部品</Link><Routes><Route path="/parts/:id" element={<PartDetailPage />} /></Routes></MemoryRouter>);
+  render(<AccessContext.Provider value="admin"><MemoryRouter initialEntries={["/parts/1"]}><Link to="/parts/2">次の部品</Link><Routes><Route path="/parts/:id" element={<PartDetailPage />} /></Routes></MemoryRouter></AccessContext.Provider>);
   await waitFor(() => expect(apiClient.getPart).toHaveBeenCalledWith(1));
   fireEvent.click(screen.getByRole("link", {name:"次の部品"}));
   await screen.findByRole("heading", {name:"Part-2"});
@@ -42,7 +43,7 @@ it("ignores a late response from the previous route", async () => {
 
 it("shows the parent / child category path while keeping the child link", async () => {
   vi.mocked(apiClient.getPart).mockResolvedValue({ ...part(1), categoryId: 2, categoryName: "DCDCコンバータ", categoryParentName: "IC" });
-  render(<MemoryRouter initialEntries={["/parts/1"]}><Routes><Route path="/parts/:id" element={<PartDetailPage />} /></Routes></MemoryRouter>);
+  render(<AccessContext.Provider value="admin"><MemoryRouter initialEntries={["/parts/1"]}><Routes><Route path="/parts/:id" element={<PartDetailPage />} /></Routes></MemoryRouter></AccessContext.Provider>);
   const link = await screen.findByRole("link", { name: "IC / DCDCコンバータ" });
   expect(link.getAttribute("href")).toBe("/parts?categoryId=2");
 });

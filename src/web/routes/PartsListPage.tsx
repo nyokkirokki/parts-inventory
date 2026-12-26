@@ -1,3 +1,4 @@
+import { useAccess } from "../lib/access";
 import { SpecText } from "../components/parts/SpecText";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -269,6 +270,7 @@ function BulkEditModal({
 }
 
 export function PartsListPage() {
+  const { isAdmin, canEdit } = useAccess();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [parts, setParts] = useState<PartSummary[]>([]);
@@ -668,16 +670,16 @@ export function PartsListPage() {
         render: (part) => (
           <div className="flex flex-wrap gap-1">
             <Link className="text-app-link hover:underline" to={`/parts/${part.id}`}>詳細</Link>
-            <Link className="text-app-link hover:underline" to={`/parts/${part.id}/edit`}>編集</Link>
-            <button className="text-app-link hover:underline" onClick={() => duplicatePart(part)}>複製</button>
-            {part.archivedAt ? (
+            {canEdit && <Link className="text-app-link hover:underline" to={`/parts/${part.id}/edit`}>編集</Link>}
+            {canEdit && <button className="text-app-link hover:underline" onClick={() => duplicatePart(part)}>複製</button>}
+            {isAdmin && (part.archivedAt ? (
               <>
                 <button className="text-app-link hover:underline" onClick={() => restorePart(part)}>復元</button>
                 <button className="text-app-danger hover:underline" onClick={() => permanentlyDeletePart(part)}>完全削除</button>
               </>
             ) : (
               <button className="text-app-danger hover:underline" onClick={() => archivePart(part)}>削除</button>
-            )}
+            ))}
           </div>
         ),
         sortValue: () => "",
@@ -728,7 +730,7 @@ export function PartsListPage() {
     });
     if (!configured.some((column) => column.key === "actions")) configured.push(defaultColumns.find((column) => column.key === "actions")!);
     return configured;
-  }, [customHeaders, mixedCategory, sortByKey, archivePart, restorePart, permanentlyDeletePart, duplicatePart]);
+  }, [canEdit, isAdmin, customHeaders, mixedCategory, sortByKey, archivePart, restorePart, permanentlyDeletePart, duplicatePart]);
 
   // A saved category layout is authoritative across devices. Per-browser
   // ordering remains available on the global list and unconfigured categories.
@@ -957,8 +959,8 @@ export function PartsListPage() {
               <h1 className="text-base font-semibold text-slate-950">部品一覧</h1>
             </div>
             <div className="flex flex-wrap gap-1.5">
-              <Link to="/parts/new" className="btn btn-primary">＋ 作成</Link>
-              <Link to="/export" className="btn">エクスポート</Link>
+              {canEdit && <Link to="/parts/new" className="btn btn-primary">＋ 作成</Link>}
+              {isAdmin && <Link to="/export" className="btn">エクスポート</Link>}
             </div>
           </div>
           {stats && (
@@ -1122,7 +1124,7 @@ export function PartsListPage() {
               </div>
               {fixedOrder ? (
                 <p className="text-xs text-slate-500">列順は固定されています。
-                  <Link className="text-app-link underline" to={`/categories/${selectedCategoryId}/settings`}>カテゴリ設定で並び替える</Link>
+                  {isAdmin && <Link className="text-app-link underline" to={`/categories/${selectedCategoryId}/settings`}>カテゴリ設定で並び替える</Link>}
                 </p>
               ) : <p className="text-[11px] text-slate-500">×で列を削除、←→で並び替えできます（最低1列は表示）。</p>}
               <div className="grid gap-1 sm:grid-cols-2">
@@ -1209,7 +1211,7 @@ export function PartsListPage() {
               <thead className="bg-white">
                 <tr>
                   <th className="!p-0 !text-center !align-middle">
-                    <input type="checkbox" checked={selectedIds.size > 0 && selectedIds.size === sortedParts.length} onChange={toggleSelectAll} />
+                    {isAdmin && <input type="checkbox" checked={selectedIds.size > 0 && selectedIds.size === sortedParts.length} onChange={toggleSelectAll} />}
                   </th>
                   <th></th>
                   {visibleColumns.map((column) => (
@@ -1243,7 +1245,7 @@ export function PartsListPage() {
                   <Fragment key={part.id}>
                     <tr onClick={() => navigate(`/parts/${part.id}`)} className={`cursor-pointer ${selectedIds.has(part.id) ? "bg-app-soft/30" : ""}`}>
                       <td className="text-center" onClick={(event) => event.stopPropagation()}>
-                        <input type="checkbox" checked={selectedIds.has(part.id)} onChange={() => toggleSelect(part.id)} />
+                        {isAdmin && <input type="checkbox" checked={selectedIds.has(part.id)} onChange={() => toggleSelect(part.id)} />}
                       </td>
                       <td onClick={(event) => event.stopPropagation()}>
                         <button className="toolbar-icon !size-6" onClick={() => setExpandedId(expandedId === part.id ? null : part.id)}>{expandedId === part.id ? "−" : "+"}</button>
@@ -1274,7 +1276,7 @@ export function PartsListPage() {
             {sortedParts.map((part) => (
               <article key={part.id} className={`relative rounded-md border border-slate-200 bg-white p-3 ${selectedIds.has(part.id) ? "border-app ring-1 ring-app" : ""}`} onClick={() => navigate(`/parts/${part.id}`)}>
                 <div className="absolute left-3 top-3" onClick={(e) => e.stopPropagation()}>
-                  <input type="checkbox" checked={selectedIds.has(part.id)} onChange={() => toggleSelect(part.id)} />
+                  {isAdmin && <input type="checkbox" checked={selectedIds.has(part.id)} onChange={() => toggleSelect(part.id)} />}
                 </div>
                 <div className="flex min-w-0 items-start justify-between gap-2 pl-7">
                   <div className="min-w-0 flex-1">
@@ -1293,16 +1295,16 @@ export function PartsListPage() {
                 </dl>
                 <div className="mt-3 flex flex-wrap gap-2" onClick={(event) => event.stopPropagation()}>
                   <Link className="btn" to={`/parts/${part.id}`}>詳細</Link>
-                  <Link className="btn" to={`/parts/${part.id}/edit`}>編集</Link>
-                  <button className="btn" onClick={() => duplicatePart(part)}>複製</button>
-                  {part.archivedAt ? (
+                  {canEdit && <Link className="btn" to={`/parts/${part.id}/edit`}>編集</Link>}
+                  {canEdit && <button className="btn" onClick={() => duplicatePart(part)}>複製</button>}
+                  {isAdmin && (part.archivedAt ? (
                     <>
                       <button className="btn text-app-link" onClick={() => restorePart(part)}>復元</button>
                       <button className="btn text-app-danger" onClick={() => permanentlyDeletePart(part)}>完全削除</button>
                     </>
                   ) : (
                     <button className="btn text-app-danger" onClick={() => archivePart(part)}>削除</button>
-                  )}
+                  ))}
                 </div>
               </article>
             ))}

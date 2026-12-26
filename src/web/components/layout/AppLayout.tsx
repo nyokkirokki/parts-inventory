@@ -1,9 +1,10 @@
+import { useAccess } from "../../lib/access";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { LogoutButton } from "./LogoutButton";
 import { THEME_PALETTES, applyMode, applyPalette, getStoredMode, getStoredPalette, type ThemeMode, type ThemePalette } from "../../lib/theme";
 
-const navItems = [
+const allNavItems = [
   { to: "/parts", label: "在庫一覧" },
   { to: "/find", label: "カテゴリ一覧/電気的特性" },
   { to: "/analytics", label: "統計・分析" },
@@ -21,6 +22,9 @@ const settingsItems = [
 ];
 
 export function AppLayout({ children }: { children: React.ReactNode }) {
+  const { isAdmin, canEdit } = useAccess();
+  const navItems = allNavItems.filter(({ to }) =>
+    to === "/settings" ? isAdmin : !["/parts/new", "/bug-report"].includes(to) || canEdit);
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -144,7 +148,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                 </>
               )}
             </div>
-            <Link className="toolbar-icon" title="設定" aria-label="設定" to="/settings">{"⚙︎"}</Link>
+            {isAdmin && <Link className="toolbar-icon" title="設定" aria-label="設定" to="/settings">{"⚙︎"}</Link>}
             <button className="toolbar-icon" title="ヘルプ" aria-label="ヘルプ" onClick={() => setIsHelpOpen(true)}>?</button>
             <LogoutButton className="rounded px-2 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100" />
           </div>
@@ -173,7 +177,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                   {item.label}
                 </Link>
               ))}
-            <button
+            {isAdmin && <button
               type="button"
               className="flex items-center justify-between rounded px-3 py-2 text-left text-sm font-medium text-slate-700 hover:bg-slate-100"
               aria-expanded={isSettingsOpen}
@@ -181,8 +185,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             >
               <span>設定</span>
               <span className="text-xs text-slate-400">{isSettingsOpen ? "▾" : "▸"}</span>
-            </button>
-            {isSettingsOpen && (
+            </button>}
+            {isAdmin && isSettingsOpen && (
               <div className="grid gap-1 pl-3">
                 {settingsItems.map((item) => (
                   <Link

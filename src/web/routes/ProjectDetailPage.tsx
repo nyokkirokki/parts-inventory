@@ -1,3 +1,4 @@
+import { useAccess } from "../lib/access";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import type { ProjectDetail } from "@shared/types";
@@ -6,6 +7,7 @@ import { apiClient } from "../lib/api-client";
 import { formatDate, formatPrice } from "../lib/format";
 
 export function ProjectDetailPage() {
+  const { isAdmin, canEdit } = useAccess();
   const id = Number(useParams().id);
   const navigate = useNavigate();
   const [project, setProject] = useState<ProjectDetail | null>(null);
@@ -43,8 +45,8 @@ export function ProjectDetailPage() {
             </div>
             <div className="flex w-full flex-wrap gap-1 sm:w-auto sm:justify-end">
               <Link to="/projects" className="btn">一覧へ戻る</Link>
-              <Link to={`/projects/${project.id}/edit`} className="btn btn-primary">編集</Link>
-              <button className="btn text-app-danger" onClick={removeProject}>削除</button>
+              {canEdit && <Link to={`/projects/${project.id}/edit`} className="btn btn-primary">編集</Link>}
+              {isAdmin && <button className="btn text-app-danger" onClick={removeProject}>削除</button>}
             </div>
           </div>
 
