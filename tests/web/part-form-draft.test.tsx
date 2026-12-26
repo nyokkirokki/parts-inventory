@@ -66,3 +66,53 @@ it("blocks conflicting prefixes on text specifications and allows corrections", 
   fireEvent.click(screen.getByRole("button",{name:"保存"}));
   await waitFor(()=>expect(submit).toHaveBeenCalledTimes(1));
 });
+
+function getCategorySelect(label: string) {
+  const field = screen.getByLabelText(label);
+  if (!(field instanceof HTMLSelectElement)) throw new Error(label);
+  return field;
+}
+
+const hierarchy = [
+  {...base, id:3, parentId:1, name:"Arduino", slug:"arduino"},
+  ...categories,
+  {...base, id:4, parentId:2, name:"チップ抵抗", slug:"chip"},
+  {...base, id:5, name:"その他", slug:"other"},
+];
+
+it("filters children and saves the selected child on creation", async () => {
+  vi.mocked(apiClient.listCategoryAttributes).mockResolvedValue([]);
+  const submit = vi.fn(async () => {});
+  render(<MemoryRouter><PartForm categories={hierarchy} tags={[]} statuses={[]} onSubmit={submit}/></MemoryRouter>);
+  const parent = getCategorySelect("親カテゴリ");
+  const child = getCategorySelect("子カテゴリ");
+  expect(Array.from(parent.options, o => o.text)).toEqual(["IC", "抵抗", "その他"]);
+  expect(Array.from(child.options, o => o.text)).toEqual(["親カテゴリに直接登録", "Arduino"]);
+  fireEvent.change(parent, {target:{value:"2"}});
+  expect(Array.from(child.options, o => o.text)).toEqual(["親カテゴリに直接登録", "チップ抵抗"]);
+  fireEvent.change(child, {target:{value:"4"}});
+  fireEvent.change(screen.getByLabelText("型番"), {target:{value:"R1"}});
+  const save = screen.getByRole("button", {name:"保存"}) as HTMLButtonElement;
+  await waitFor(() => expect(save.disabled).toBe(false));
+  expect(apiClient.listCategoryAttributes).toHaveBeenLastCalledWith(4);
+  fireEvent.click(save);
+  await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({categoryId:4})));
+});
+
+it("restores an existing child and clears it when switching parents", async () => {
+  vi.mocked(apiClient.listCategoryAttributes).mockResolvedValue([]);
+  const submit = vi.fn(async () => {});
+  render(<MemoryRouter><PartForm categories={hierarchy} tags={[]} statuses={[]} initialPart={{...part, categoryId:3}} onSubmit={submit}/></MemoryRouter>);
+  const parent = getCategorySelect("親カテゴリ");
+  const child = getCategorySelect("子カテゴリ");
+  expect(parent.value).toBe("1");
+  expect(child.value).toBe("3");
+  fireEvent.change(parent, {target:{value:"2"}});
+  expect(child.value).toBe("2");
+  fireEvent.change(parent, {target:{value:"5"}});
+  expect(child.disabled).toBe(true);
+  const save = screen.getByRole("button", {name:"保存"}) as HTMLButtonElement;
+  await waitFor(() => expect(save.disabled).toBe(false));
+  fireEvent.click(save);
+  await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({categoryId:5})));
+});

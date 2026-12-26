@@ -23,7 +23,11 @@ function numericValue(value: string, fallback = 0): number {
 }
 
 export function PartForm({ categories, tags, statuses, initialPart, onSubmit }: PartFormProps) {
-  const [categoryId, setCategoryId] = useState(initialPart?.categoryId ?? categories[0]?.id ?? 0);
+  const parents = categories.filter(category => category.parentId == null);
+  const [selectedId, setSelectedId] = useState(initialPart?.categoryId);
+  const categoryId = selectedId ?? parents[0]?.id ?? 0;
+  const parentId = categories.find(category => category.id === categoryId)?.parentId ?? categoryId;
+  const children = categories.filter(category => category.parentId === parentId);
   const [statusId, setStatusId] = useState<number | "">(initialPart?.statusId ?? "");
   const [modelNumber, setModelNumber] = useState(initialPart?.modelNumber ?? "");
   const [name, setName] = useState(initialPart?.name ?? "");
@@ -53,10 +57,6 @@ export function PartForm({ categories, tags, statuses, initialPart, onSubmit }: 
   const definitionsReady = loadedCategoryId === categoryId;
   const conflict = duplicateQuantity(attributes);
   const definedKeys = new Set(attrDefs.map(d => d.key));
-
-  useEffect(() => {
-    if (!categoryId && categories[0]) setCategoryId(categories[0].id);
-  }, [categories, categoryId]);
 
   // Keep a single draft keyed by attribute key. Changing category never resets
   // the values; fields not defined in the new category remain free attributes.
@@ -149,16 +149,23 @@ export function PartForm({ categories, tags, statuses, initialPart, onSubmit }: 
   return (
     <form onSubmit={handleSubmit} className="grid gap-4">
       <section className="grid gap-3 rounded-md border border-slate-200 bg-white p-4">
-        <Field label="カテゴリ">
-          <select className={inputClass} value={categoryId} onChange={(event) => setCategoryId(Number(event.target.value))}>
-            {categories.map((category) => (
-              <option key={category.id} value={category.id}>
-                {category.parentId == null ? category.name : `${categories.find((c) => c.id === category.parentId)?.name ?? ""} / ${category.name}`}
-              </option>
-            ))}
-          </select>
-        </Field>
         <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="親カテゴリ">
+            <select className={inputClass} value={parentId} onChange={event => setSelectedId(Number(event.target.value))}>
+              {parents.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
+            </select>
+          </Field>
+          <Field label="子カテゴリ">
+            <select
+              className={inputClass}
+              value={categoryId}
+              disabled={children.length === 0}
+              onChange={event => setSelectedId(Number(event.target.value))}
+            >
+              <option value={parentId}>{children.length ? "親カテゴリに直接登録" : "子カテゴリなし"}</option>
+              {children.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
+            </select>
+          </Field>
           <Field label="型番">
             <input className={inputClass} value={modelNumber} onChange={(event) => setModelNumber(event.target.value)} required />
           </Field>
