@@ -21,6 +21,7 @@ dist-ssr
 
 # Conflicting lockfiles (this project uses pnpm)
 package-lock.json
+!e2e/package-lock.json
 yarn.lock
 
 # Test coverage

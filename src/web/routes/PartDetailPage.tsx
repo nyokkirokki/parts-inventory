@@ -1,3 +1,4 @@
+import { useAccess } from "../lib/access";
 import { SpecText } from "../components/parts/SpecText";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -15,6 +16,7 @@ export function PartDetailPage() {
 }
 
 function PartDetailContent({ id }: { id: number }) {
+  const { isAdmin, canEdit } = useAccess();
   const navigate = useNavigate();
   const [part, setPart] = useState<PartDetail | null>(null);
   const [error, setError] = useState("");
@@ -84,15 +86,15 @@ function PartDetailContent({ id }: { id: number }) {
           </div>
           <div className="flex w-full flex-wrap gap-1 sm:w-auto sm:justify-end">
             <Link to="/parts" className="btn">一覧へ戻る</Link>
-            <Link to={`/parts/${part.id}/edit`} className="btn btn-primary">編集</Link>
-            {part.archivedAt ? (
+            {canEdit && <Link to={`/parts/${part.id}/edit`} className="btn btn-primary">編集</Link>}
+            {isAdmin && (part.archivedAt ? (
               <>
                 <button className="btn" onClick={restorePart}>復元</button>
                 <button className="btn text-app-danger" onClick={permanentlyDeletePart}>完全削除</button>
               </>
             ) : (
               <button className="btn text-app-danger" onClick={archivePart}>削除</button>
-            )}
+            ))}
           </div>
         </div>
 
@@ -135,7 +137,7 @@ function PartDetailContent({ id }: { id: number }) {
       </section>
 
       <aside className="grid min-w-0 content-start gap-3">
-        <StockAdjuster partId={part.id} onChanged={load} />
+        {canEdit && <StockAdjuster partId={part.id} onChanged={load} />}
         <section className="panel-card p-3">
           <h2 className="mb-2 text-sm font-semibold">メモ</h2>
           <p className="whitespace-pre-wrap break-words text-sm text-slate-600">{part.memo || "メモなし"}</p>

@@ -1,3 +1,9 @@
 # Local-only credentials; never commit real secrets
 BASIC_AUTH_USER=inventory
 BASIC_AUTH_PASSWORD=change-me-before-sharing
+
+# Optional roles. Supply both values per role, with different usernames.
+# BASIC_AUTH_EDITOR_USER=
+# BASIC_AUTH_EDITOR_PASSWORD=
+# BASIC_AUTH_VIEWER_USER=
+# BASIC_AUTH_VIEWER_PASSWORD=

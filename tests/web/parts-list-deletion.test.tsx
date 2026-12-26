@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { AccessContext } from "../../src/web/lib/access";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -23,8 +24,8 @@ function LocationProbe() {
   const { search } = useLocation();
   return <output data-testid="location">{search}</output>;
 }
-function mount(url: string) {
-  render(<MemoryRouter initialEntries={[url]}><PartsListPage /><LocationProbe /></MemoryRouter>);
+function mount(url: string, role: "admin" | "editor" | "viewer" = "admin") {
+  render(<AccessContext.Provider value={role}><MemoryRouter initialEntries={[url]}><PartsListPage /><LocationProbe /></MemoryRouter></AccessContext.Provider>);
 }
 beforeEach(() => {
   vi.clearAllMocks();
@@ -202,4 +203,13 @@ it("keeps the category's saved order across reloads despite stale browser order"
     expect(screen.getByRole("link",{name:"カテゴリ設定で並び替える"}).getAttribute("href")).toBe("/categories/1/settings");
     cleanup();
   }
+});
+
+it.each(["viewer", "editor"] as const)("hides restricted actions for %s", async role => {
+  vi.mocked(apiClient.listParts).mockResolvedValue({ items: [part(1)], total: 1, page: 1, pageSize: 50 });
+  mount("/parts", role);
+  await screen.findAllByRole("link", {name:"Part-1"});
+  expect(screen.queryByRole("button", {name:"削除"})).toBeNull();
+  expect(screen.queryByRole("link", {name:"エクスポート"})).toBeNull();
+  expect(screen.queryAllByRole("link", {name:"編集"}).length > 0).toBe(role === "editor");
 });

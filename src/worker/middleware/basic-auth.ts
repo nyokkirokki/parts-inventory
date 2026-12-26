@@ -1,4 +1,6 @@
+import { readAccounts } from "../auth-accounts";
 import { createMiddleware } from "hono/factory";
+import type { AccessRole } from "@shared/access";
 import type { Env } from "../types";
 
 const REALM = "electronics-inventory";
@@ -52,7 +54,8 @@ function parseBasicAuthorization(header: string | undefined): { user: string; pa
   if (!header?.startsWith("Basic ")) return null;
 
   try {
-    const decoded = atob(header.slice("Basic ".length));
+    const bytes = Uint8Array.from(atob(header.slice("Basic ".length)), c => c.charCodeAt(0));
+    const decoded = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     const separator = decoded.indexOf(":");
     if (separator < 0) return null;
 
@@ -66,10 +69,8 @@ function parseBasicAuthorization(header: string | undefined): { user: string; pa
 }
 
 export const requireBasicAuth = createMiddleware<Env>(async (c, next) => {
-  const configuredUser = c.env.BASIC_AUTH_USER?.trim();
-  const configuredPassword = c.env.BASIC_AUTH_PASSWORD?.trim();
-
-  if (!configuredUser || !configuredPassword) {
+  const { accounts } = readAccounts(c.env);
+  if (!accounts.some(account => account.role === "admin")) {
     return c.json(
       {
         error: {
@@ -81,19 +82,18 @@ export const requireBasicAuth = createMiddleware<Env>(async (c, next) => {
     );
   }
 
-  const credentials = parseBasicAuthorization(c.req.header("authorization"));
-  if (
-    !credentials ||
-    !timingSafeEqual(credentials.user, configuredUser) ||
-    !timingSafeEqual(credentials.password, configuredPassword)
-  ) {
-    // This is still a 401 challenge, not an authentication bypass. Ordinary
-    // pages/APIs and GET /api/logout keep their existing protection and body.
-    if (c.req.method === "POST" && c.req.path === "/api/logout") {
-      return logoutChallenge();
-    }
-    return unauthorized();
-  }
+  // Logout always challenges, even with a valid password.
+  if (c.req.method === "POST" && c.req.path === "/api/logout") return next();
 
+  const credentials = parseBasicAuthorization(c.req.header("authorization"));
+  if (!credentials) return unauthorized();
+  let role: AccessRole | undefined;
+  for (const account of accounts) {
+    const userMatches = timingSafeEqual(credentials.user, account.user);
+    const passwordMatches = timingSafeEqual(credentials.password, account.password);
+    if (userMatches && passwordMatches) role = account.role;
+  }
+  if (!role) return unauthorized();
+  c.set("role", role);
   await next();
 });

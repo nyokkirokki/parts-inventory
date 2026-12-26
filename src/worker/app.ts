@@ -26,6 +26,21 @@ app.use("*", applySecurityHeaders);
 app.use("/api/*", requestLogger);
 app.use("*", requireBasicAuth);
 app.use("/api/*", requireSameOrigin);
+app.use("/api/*", async (c, next) => {
+  const role = c.get("role");
+  const { method, path } = c.req;
+  if (role === "admin" || (method === "POST" && path === "/api/logout")) return next();
+  if (role === "viewer" || role === "editor") {
+    if ((method === "GET" || method === "HEAD") &&
+        /^\/api\/(health|session|parts|projects|categories|tags|locations|statuses)(?:\/|$)/.test(path)) return next();
+    if (role === "editor") {
+      if (method === "POST" && /^\/api\/(parts|projects|bug-reports|parts\/\d+\/stock|projects\/\d+\/parts)$/.test(path)) return next();
+      if (method === "PUT" && /^\/api\/(parts|projects)\/\d+$/.test(path)) return next();
+    }
+  }
+  return c.json({ error: { code: "FORBIDDEN", message: "この操作を行う権限がありません。" } }, 403);
+});
+app.get("/api/session", c => c.json({ data: { role: c.get("role") } }));
 app.use("/api/*", bodyLimit({
   maxSize: MAX_JSON_BODY_BYTES,
   onError: (c) => c.json({ error: { code: "REQUEST_BODY_TOO_LARGE", message: "Request body is too large." } }, 413),

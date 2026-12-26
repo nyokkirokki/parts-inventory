@@ -25,7 +25,7 @@ export class BugReportsRepository {
 
   // GitHub keeps created Issues under its own retention policy; the app copy is short-lived.
   async purgeExpired(): Promise<void> {
-    await this.db.prepare("DELETE FROM bug_reports WHERE created_at < datetime('now', '-90 days')").run();
+    await this.db.prepare("DELETE FROM bug_reports WHERE created_at <= datetime('now', '-90 days')").run();
   }
 
   async consumeSubmissionSlot(clientKey: string, nowSeconds: number): Promise<{ requestCount: number; windowStartedAt: number }> {
