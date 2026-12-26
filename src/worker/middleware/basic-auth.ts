@@ -1,5 +1,4 @@
 import { createMiddleware } from "hono/factory";
-import { isBlocked } from "./auth-limit";
 import type { AccessRole } from "@shared/access";
 import type { Env } from "../types";
 
@@ -84,7 +83,7 @@ export const requireBasicAuth = createMiddleware<Env>(async (c, next) => {
     );
   }
 
-  // Logout always challenges, even with a valid password. Never count it.
+  // Logout always challenges, even with a valid password.
   if (c.req.method === "POST" && c.req.path === "/api/logout") return next();
 
   const accounts: [AccessRole, string | undefined, string | undefined][] = [
@@ -107,14 +106,6 @@ export const requireBasicAuth = createMiddleware<Env>(async (c, next) => {
       const passwordMatches = timingSafeEqual(credentials.password, password);
       if (userMatches && passwordMatches) role = access;
     }
-  }
-  // A missing header is the browser's initial challenge, not a bad password.
-  const address = c.req.header("cf-connecting-ip")?.trim() || "unknown";
-  if (await isBlocked(c.env.DB, address, !!header && !role)) {
-    const message = "現在ログインできません。しばらくしてから再度お試しください。";
-    return c.req.path.startsWith("/api/")
-      ? c.json({ error: { code: "AUTH_BLOCKED", message } }, 429)
-      : c.text(message, 429);
   }
   if (!role) return unauthorized();
   c.set("role", role);
