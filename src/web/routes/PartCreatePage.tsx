@@ -6,8 +6,13 @@ import { Loading } from "../components/ui/Loading";
 import { apiClient } from "../lib/api-client";
 
 export function PartCreatePage() {
-  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const duplicateId = Number(searchParams.get("duplicate"));
+  return <PartCreateContent key={duplicateId} duplicateId={duplicateId} />;
+}
+
+function PartCreateContent({ duplicateId }: { duplicateId: number }) {
+  const navigate = useNavigate();
   const [categories, setCategories] = useState<Category[]>([]);
   const [tags, setTags] = useState<Tag[]>([]);
   const [statuses, setStatuses] = useState<PartStatus[]>([]);
@@ -16,7 +21,6 @@ export function PartCreatePage() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    const duplicateId = Number(searchParams.get("duplicate"));
     Promise.all([
       apiClient.listCategories(),
       apiClient.listTags(),
@@ -30,7 +34,7 @@ export function PartCreatePage() {
     })
       .catch((err) => setError(err instanceof Error ? err.message : "データの読み込みに失敗しました。"))
       .finally(() => setIsLoading(false));
-  }, [searchParams]);
+  }, [duplicateId]);
 
   async function submit(input: PartWriteInput) {
     const created = await apiClient.createPart(input);
