@@ -218,8 +218,15 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const apiClient = {
-  session() {
-    return request<{ role: AccessRole }>("/api/session", { cache: "no-store" });
+  async session(): Promise<{ role: AccessRole }> {
+    const body = await requestBody<ApiEnvelope<{ role: AccessRole }>>("/api/session", {
+      cache: "no-store", signal: AbortSignal.timeout(10_000),
+    });
+    const role = body?.data?.role;
+    if (role !== "admin" && role !== "editor" && role !== "viewer") {
+      throw new ApiError("権限情報を確認できませんでした。");
+    }
+    return { role };
   },
   createBugReport(input: BugReportInput) {
     return request<BugReport>("/api/bug-reports", { method: "POST", body: JSON.stringify(input) });

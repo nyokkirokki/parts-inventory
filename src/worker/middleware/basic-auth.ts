@@ -1,3 +1,4 @@
+import { readAccounts } from "../auth-accounts";
 import { createMiddleware } from "hono/factory";
 import type { AccessRole } from "@shared/access";
 import type { Env } from "../types";
@@ -68,10 +69,8 @@ function parseBasicAuthorization(header: string | undefined): { user: string; pa
 }
 
 export const requireBasicAuth = createMiddleware<Env>(async (c, next) => {
-  const configuredUser = c.env.BASIC_AUTH_USER?.trim();
-  const configuredPassword = c.env.BASIC_AUTH_PASSWORD?.trim();
-
-  if (!configuredUser || !configuredPassword) {
+  const { accounts } = readAccounts(c.env);
+  if (!accounts.some(account => account.role === "admin")) {
     return c.json(
       {
         error: {
@@ -86,26 +85,13 @@ export const requireBasicAuth = createMiddleware<Env>(async (c, next) => {
   // Logout always challenges, even with a valid password.
   if (c.req.method === "POST" && c.req.path === "/api/logout") return next();
 
-  const accounts: [AccessRole, string | undefined, string | undefined][] = [
-    ["admin", configuredUser, configuredPassword],
-    ["editor", c.env.BASIC_AUTH_EDITOR_USER?.trim(), c.env.BASIC_AUTH_EDITOR_PASSWORD?.trim()],
-    ["viewer", c.env.BASIC_AUTH_VIEWER_USER?.trim(), c.env.BASIC_AUTH_VIEWER_PASSWORD?.trim()],
-  ];
-  const header = c.req.header("authorization");
-  const credentials = parseBasicAuthorization(header);
+  const credentials = parseBasicAuthorization(c.req.header("authorization"));
+  if (!credentials) return unauthorized();
   let role: AccessRole | undefined;
-  const users = new Set<string>();
-  for (const [access, user, password] of accounts) {
-    if (!user && !password) continue;
-    if (!user || !password || users.has(user) || user.includes(":")) {
-      return c.json({ error: { code: "INVALID_AUTH_CONFIG", message: "認証設定を確認してください。" } }, 500);
-    }
-    users.add(user);
-    if (credentials) {
-      const userMatches = timingSafeEqual(credentials.user, user);
-      const passwordMatches = timingSafeEqual(credentials.password, password);
-      if (userMatches && passwordMatches) role = access;
-    }
+  for (const account of accounts) {
+    const userMatches = timingSafeEqual(credentials.user, account.user);
+    const passwordMatches = timingSafeEqual(credentials.password, account.password);
+    if (userMatches && passwordMatches) role = account.role;
   }
   if (!role) return unauthorized();
   c.set("role", role);

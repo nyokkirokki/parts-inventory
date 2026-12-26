@@ -49,11 +49,31 @@ it("applies the role policy on the API, including exports, imports and deletion"
   expect(part.response.status).toBe(201);
 });
 
-it("does not grant access to duplicate or incomplete accounts", async () => {
-  for (const user of ["inventory", ""]) {
-    const c = createTestClient({BASIC_AUTH_EDITOR_USER:user,BASIC_AUTH_EDITOR_PASSWORD:"secret"});
-    expect((await c.raw("/api/session")).status).toBe(500);
+it.each(["inventory", "", "bad:name"])("isolates an invalid editor account (%s)", async user => {
+  const c = createTestClient({
+    BASIC_AUTH_EDITOR_USER:user, BASIC_AUTH_EDITOR_PASSWORD:"secret",
+    BASIC_AUTH_VIEWER_USER:"read", BASIC_AUTH_VIEWER_PASSWORD:"read-only",
+  });
+  const session = (authorization: string) => c.raw("/api/session", {headers:{authorization}});
+  expect(await (await session(authHeader())).json()).toEqual({data:{role:"admin"}});
+  expect(await (await session(viewer)).json()).toEqual({data:{role:"viewer"}});
+  expect((await session(authHeader(user,"secret"))).status).toBe(401);
+});
+
+it("disables both ambiguous optional accounts but keeps the administrator", async () => {
+  const c = createTestClient({
+    BASIC_AUTH_EDITOR_USER:"same", BASIC_AUTH_EDITOR_PASSWORD:"a",
+    BASIC_AUTH_VIEWER_USER:" same ", BASIC_AUTH_VIEWER_PASSWORD:"b",
+  });
+  for (const pass of ["a","b"]) {
+    expect((await c.raw("/api/session",{headers:{authorization:authHeader("same",pass)}})).status).toBe(401);
   }
+  expect((await c.raw("/api/session")).status).toBe(200);
+});
+
+it("requires a valid administrator even if a viewer exists", async () => {
+  const c = createTestClient({BASIC_AUTH_USER:"bad:name", BASIC_AUTH_VIEWER_USER:"read", BASIC_AUTH_VIEWER_PASSWORD:"read-only"});
+  expect((await c.raw("/api/session",{headers:{authorization:viewer}})).status).toBe(500);
 });
 
 it("cleans expired reports without requiring a new submission", async () => {

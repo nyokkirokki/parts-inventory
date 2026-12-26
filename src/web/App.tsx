@@ -1,8 +1,4 @@
-import { useEffect, useState } from "react";
-import type { AccessRole } from "@shared/access";
-import { AccessContext } from "./lib/access";
-import { apiClient } from "./lib/api-client";
-import { Loading } from "./components/ui/Loading";
+import { SessionGate } from "./components/SessionGate";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { AppLayout } from "./components/layout/AppLayout";
 import { ScrollToTop } from "./components/ScrollToTop";
@@ -26,19 +22,9 @@ import { AnalyticsPage } from "./routes/AnalyticsPage";
 import { BugReportPage } from "./routes/BugReportPage";
 
 export default function App() {
-  const [role, setRole] = useState<AccessRole>();
-  const [error, setError] = useState("");
-  useEffect(() => {
-    let active = true;
-    apiClient.session().then(session => { if (active) setRole(session.role); })
-      .catch(err => { if (active) setError(err instanceof Error ? err.message : "権限を取得できませんでした。"); });
-    return () => { active = false; };
-  }, []);
-  if (error) return <p className="p-4" role="alert">{error}</p>;
-  if (!role) return <Loading />;
   const denied = <p className="p-4" role="alert">この画面を開く権限がありません。</p>;
   return (
-    <AccessContext.Provider value={role}>
+    <SessionGate>{role => (
       <AppLayout>
         <ScrollToTop />
         <Routes>
@@ -63,6 +49,6 @@ export default function App() {
           <Route path="/settings" element={role === "admin" ? <SettingsPage /> : denied} />
         </Routes>
       </AppLayout>
-    </AccessContext.Provider>
+    )}</SessionGate>
   );
 }
