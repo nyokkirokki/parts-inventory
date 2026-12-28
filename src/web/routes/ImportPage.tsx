@@ -163,18 +163,23 @@ function ExcelImport({ onImported }: { onImported: () => void }) {
   const [result, setResult] = useState<ImportResult | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const [isParsing, setIsParsing] = useState(false);
+
   async function onFile(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     if (!file) return;
+    event.target.value = "";
+    setFileName("");
+    setBlocks([]);
     setError("");
     setResult(null);
     if (file.size > 5 * 1024 * 1024) {
       setError("ファイルサイズが大きすぎます（上限5MB）。");
-      setBlocks([]);
       return;
     }
+    setIsParsing(true);
     try {
-      const parsed = parseWorkbook(await file.arrayBuffer());
+      const parsed = await parseWorkbook(await file.arrayBuffer());
       if (parsed.length === 0) throw new Error("取り込めるテーブルが見つかりませんでした。ヘッダ行（定数/アイテム名/型番）を含むシートが必要です。");
       const nextMappings: Record<string, BlockMapping> = {};
       const nextIncluded: Record<string, boolean> = {};
@@ -188,7 +193,8 @@ function ExcelImport({ onImported }: { onImported: () => void }) {
       setIncluded(nextIncluded);
     } catch (e) {
       setError(e instanceof Error ? e.message : "ファイルの解析に失敗しました。");
-      setBlocks([]);
+    } finally {
+      setIsParsing(false);
     }
   }
 
@@ -231,7 +237,8 @@ function ExcelImport({ onImported }: { onImported: () => void }) {
     <div className="grid gap-3">
       <section className="grid gap-3 rounded-md border border-slate-200 bg-white p-4">
         <label className="text-sm font-medium text-slate-700">Excelファイル（.xlsx）</label>
-        <input type="file" accept=".xlsx,.xls" onChange={onFile} className="text-sm" />
+        <input type="file" accept=".xlsx,.xls" onChange={onFile} disabled={isParsing || isSubmitting} className="text-sm" />
+        {isParsing && <p role="status">Excelファイルを読み込んでいます…</p>}
         {fileName && <p className="text-xs text-slate-500">{fileName} / {blocks.length}個のテーブルを検出</p>}
         <div className="flex flex-wrap items-center gap-4">
           <ModeSelect mode={mode} onChange={setMode} />

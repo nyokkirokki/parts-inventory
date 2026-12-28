@@ -177,7 +177,7 @@ describe("buildRowsForBlock", () => {
 });
 
 describe("parseWorkbook (irregular multi-block detection)", () => {
-  it("detects two side-by-side blocks split by an empty column", () => {
+  it("detects two side-by-side blocks split by an empty column", async () => {
     // Columns 0-1 are block A, column 2 is an empty separator, columns 3-4 are block B.
     const grid: (string | number)[][] = [
       ["面実装", "", "", "リード", ""],
@@ -186,7 +186,7 @@ describe("parseWorkbook (irregular multi-block detection)", () => {
       ["R-002", "20", "", "", ""],
     ];
 
-    const blocks = parseWorkbook(gridToWorkbook("抵抗", grid));
+    const blocks = await parseWorkbook(gridToWorkbook("抵抗", grid));
 
     expect(blocks).toHaveLength(2);
     expect(blocks[0].sheetName).toBe("抵抗");
@@ -201,15 +201,15 @@ describe("parseWorkbook (irregular multi-block detection)", () => {
     expect(blocks[1].blockTitle).toBe("リード");
   });
 
-  it("skips meta sheets and sheets without an identity header row", () => {
-    const meta = parseWorkbook(gridToWorkbook("変更履歴", [["日付", "内容"], ["2026", "x"]]));
+  it("skips meta sheets and sheets without an identity header row", async () => {
+    const meta = await parseWorkbook(gridToWorkbook("変更履歴", [["日付", "内容"], ["2026", "x"]]));
     expect(meta).toHaveLength(0);
 
-    const noHeader = parseWorkbook(gridToWorkbook("その他", [["説明", "値"], ["a", "b"]]));
+    const noHeader = await parseWorkbook(gridToWorkbook("その他", [["説明", "値"], ["a", "b"]]));
     expect(noHeader).toHaveLength(0);
   });
 
-  it("excludes repeated header rows and section-heading rows inside a block", () => {
+  it("excludes repeated header rows and section-heading rows inside a block", async () => {
     const grid: (string | number)[][] = [
       ["型番", "量", "単価"],
       ["セクションA", "", ""], // section heading: only first col filled -> excluded (>=3 cols)
@@ -218,7 +218,7 @@ describe("parseWorkbook (irregular multi-block detection)", () => {
       ["R-002", "20", "6"],
     ];
 
-    const [block] = parseWorkbook(gridToWorkbook("抵抗", grid));
+    const [block] = await parseWorkbook(gridToWorkbook("抵抗", grid));
 
     expect(block.rows).toEqual([
       ["R-001", "10", "5"],

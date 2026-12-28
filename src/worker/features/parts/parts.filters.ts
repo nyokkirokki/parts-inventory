@@ -53,14 +53,14 @@ export function buildWhereClause(filters: PartListFilters): { where: string; par
 
   if (filters.keyword) {
     conditions.push(
-      `(p.search_text LIKE ? OR l.name LIKE ?
+      `(p.model_number LIKE ? OR p.search_text LIKE ? OR l.name LIKE ?
         OR (COALESCE(parent.name || ' / ', '') || c.name) LIKE ?
         OR EXISTS (SELECT 1 FROM part_attributes pa WHERE pa.part_id = p.id AND (pa.key LIKE ? OR pa.label LIKE ? OR pa.value LIKE ? OR pa.unit LIKE ?))
         OR EXISTS (SELECT 1 FROM part_attribute_values pav JOIN attribute_definitions ad ON ad.id = pav.attribute_definition_id WHERE pav.part_id = p.id AND (ad.key LIKE ? OR ad.label LIKE ? OR pav.value_text LIKE ? OR pav.display_value LIKE ?))
       )`,
     );
     const keyword = `%${filters.keyword.toLowerCase()}%`;
-    params.push(...Array<string>(11).fill(keyword));
+    params.push(...Array<string>(12).fill(keyword));
   }
 
   if (filters.categoryId) {

@@ -1,5 +1,5 @@
 import { isLowStock } from "./isLowStock";
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useMemo, useState, useSyncExternalStore } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import type { PartSummary } from "@shared/types";
 import { formatCategoryPath } from "../../../lib/format";
@@ -25,9 +25,18 @@ type Props = {
 
 const photoGroupSize = 6;
 
+// Match Tailwind md. With no media-query API, CSS still selects the layout.
+const desktop = globalThis.matchMedia?.("(min-width: 768px)");
+function subscribeLayout(notify: () => void) {
+  desktop?.addEventListener("change", notify);
+  return () => desktop?.removeEventListener("change", notify);
+}
+const isDesktop = () => desktop?.matches;
+
 export function PartsListResults({
   sortedParts, layout, actions, isLoading, selectedIds, toggleSelect, toggleSelectAll, sortState, sortByKey,
 }: Props) {
+  const wide = useSyncExternalStore(subscribeLayout, isDesktop);
   const { isAdmin } = useAccess();
   const navigate = useNavigate();
   const { visibleColumns, mobileDetailColumns, photoColumn, columnWidths, fixedOrder, draggingColumn,
@@ -66,7 +75,7 @@ export function PartsListResults({
     <>
       {/* 再取得中はレイアウトに影響しない控えめな更新バーを表示。 */}
       {isLoading && <div className="h-0.5 animate-pulse bg-app/40" />}
-      <div className="hidden max-h-[calc(100vh-180px)] overflow-auto md:block">
+      {wide !== false && <div className="hidden max-h-[calc(100vh-180px)] overflow-auto md:block">
         <table className="dense-table w-full min-w-[1040px] border-separate border-spacing-0" style={{ tableLayout: "fixed" }}>
           <colgroup>
             <col style={{ width: 40 }} />
@@ -145,8 +154,8 @@ export function PartsListResults({
             ))}
           </tbody>
         </table>
-      </div>
-      <div className="grid gap-2 p-3 md:hidden">
+      </div>}
+      {wide !== true && <div className="grid gap-2 p-3 md:hidden">
         {sortedParts.map((part, index) => (
           <article key={part.id} className={`relative rounded-md border border-slate-200 bg-white p-3 ${selectedIds.has(part.id) ? "border-app ring-1 ring-app" : ""}`} onClick={() => navigate(`/parts/${part.id}`)}>
             <div className="absolute left-3 top-3" onClick={(e) => e.stopPropagation()}>
@@ -173,7 +182,7 @@ export function PartsListResults({
             </div>
           </article>
         ))}
-      </div>
+      </div>}
     </>
   );
 }

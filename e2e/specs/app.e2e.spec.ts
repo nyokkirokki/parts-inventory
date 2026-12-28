@@ -401,3 +401,42 @@ test("editing refreshes cached stock and refuses to overwrite a later change", a
   await expect(page.getByRole("textbox", { name: "メモ", exact: true })).toHaveValue("下書き");
   expect((await partDetails(request, item.id)).stockQuantity).toBe(12);
 });
+
+test("loads the Excel parser only after selecting a workbook and renders its preview", async ({ page }) => {
+  const parserRequests: string[] = [];
+  page.on("request", request => {
+    if (/\/assets\/xlsx-[^/]+\.js$/.test(request.url())) parserRequests.push(request.url());
+  });
+  await page.goto("/import");
+  const file = page.locator('input[type="file"]');
+  await expect(file).toBeVisible();
+  expect(parserRequests).toHaveLength(0);
+  const XLSX = await import("xlsx");
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([["型番", "量"], ["LAZY-TEST", 7]]), "抵抗");
+  await file.setInputFiles({
+    name: "parts.xlsx",
+    mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    buffer: XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }),
+  });
+  await expect(page.getByText(/1個のテーブルを検出/)).toBeVisible();
+  await expect(page.getByText("LAZY-TEST").first()).toBeVisible();
+  expect(parserRequests).toHaveLength(1);
+});
+
+test("mounts only the active layout and keeps list data on resize", async ({ page, request }) => {
+  const part = await seedPart(request, uniq());
+  let loads = 0;
+  page.on("request", req => { if (new URL(req.url()).pathname === "/api/parts") loads++; });
+  await page.goto("/parts?q=" + part.modelNumber);
+  const rows = page.locator("tbody tr").filter({ hasText: part.modelNumber });
+  const cards = page.locator("article").filter({ hasText: part.modelNumber });
+  await expect(rows.or(cards)).toHaveCount(1);
+  const before = loads;
+  for (const width of [767, 768, 390]) {
+    await page.setViewportSize({ width, height: 820 });
+    await expect(width < 768 ? cards : rows).toBeVisible();
+    await expect(width < 768 ? rows : cards).toHaveCount(0);
+  }
+  expect(loads).toBe(before);
+});

@@ -254,3 +254,29 @@ it("stops column resizing on mouseup and when leaving the list mid-drag", async 
     listen.mockRestore();
   }
 });
+
+it("starts ordinary category results and headers before category metadata resolves", async () => {
+  let finish!: (value: Awaited<ReturnType<typeof apiClient.listCategories>>) => void;
+  vi.mocked(apiClient.listCategories).mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  vi.mocked(apiClient.listParts).mockResolvedValue({ items: [part(1)], total: 1, page: 1, pageSize: 50 });
+  mount("/parts?categoryId=1");
+  expect(apiClient.listParts).toHaveBeenCalledTimes(1);
+  expect(apiClient.listCategoryHeaders).toHaveBeenCalledWith(1);
+  finish([]);
+  await screen.findByRole("article");
+});
+
+it("does not query an invalid specification filter before checking parent categories", async () => {
+  const base = { sortOrder: 0, createdAt: "", updatedAt: "" };
+  vi.mocked(apiClient.listCategories).mockResolvedValue([
+    { ...base, id: 1, name: "IC", slug: "ic" },
+    { ...base, id: 2, name: "RF", slug: "rf", parentId: 1 },
+  ]);
+  vi.mocked(apiClient.listParts).mockResolvedValue({ items: [part(1)], total: 1, page: 1, pageSize: 50 });
+  mount("/parts?categoryId=1&attrs=old&page=3");
+  await screen.findByRole("article");
+  expect(apiClient.listParts).toHaveBeenCalledTimes(1);
+  const [params] = vi.mocked(apiClient.listParts).mock.calls[0];
+  expect(params.has("attrs")).toBe(false);
+  expect(params.has("page")).toBe(false);
+});

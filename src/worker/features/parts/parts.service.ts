@@ -47,11 +47,11 @@ export class PartsService {
   async getDetail(id: number): Promise<PartDetail> {
     const part = await this.partsRepository.getById(id);
     if (!part) throw new AppError("PART_NOT_FOUND", "Part not found.", 404);
-    return {
-      ...part,
-      movements: await this.partsRepository.listMovements(id),
-      alternatives: await this.partsRepository.listAlternatives(id),
-    };
+    const [movements, alternatives] = await Promise.all([
+      this.partsRepository.listMovements(id),
+      this.partsRepository.listAlternatives(id),
+    ]);
+    return { ...part, movements, alternatives };
   }
 
   private async prepareWrite(raw: PartWriteInput, previous?: PartSummary) {

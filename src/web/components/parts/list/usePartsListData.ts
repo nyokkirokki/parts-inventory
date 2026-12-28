@@ -36,31 +36,31 @@ export function usePartsListData(searchParams: URLSearchParams, setSearchParams:
     const categoryId = next.get("categoryId");
     void (async () => {
       try {
-        const categoryData = await apiClient.listCategories();
-        if (cancelled) return;
-        const children = categoryId ? categoryData.filter((c) => c.parentId === Number(categoryId)) : [];
-        const mixed = children.length > 0;
-        const cleaned = mixed ? clearMixedCategorySpecFilters(next) : null;
-        if (cleaned) {
-          setSearchParams(cleaned, { replace: true });
+        const categoriesRequest = apiClient.listCategories();
+        const isMixed = (rows: Category[]) => !!categoryId && rows.some(c => c.parentId === Number(categoryId));
+        // Only category-specific conditions depend on the category hierarchy.
+        const cleaned = categoryId && clearMixedCategorySpecFilters(next);
+        if (cleaned && isMixed(await categoriesRequest)) {
+          if (!cancelled) setSearchParams(cleaned, { replace: true });
           return;
         }
+        if (cancelled) return;
         const query = new URLSearchParams(next);
         query.set("overview", "1");
-        const partData = await apiClient.listParts(query);
+        const [categoryData, partData, headers] = await Promise.all([
+          categoriesRequest,
+          apiClient.listParts(query),
+          categoryId ? apiClient.listCategoryHeaders(Number(categoryId)) : [],
+        ]);
         if (cancelled) return;
         const clamped = clampPartsPage(next, partData.total, partData.pageSize);
         if (clamped) {
           setSearchParams(clamped, { replace: true });
           return;
         }
-        // The selected category owns its list configuration, even when its
-        // inventory includes descendants. Never merge other categories' headers.
-        const headers = categoryId ? await apiClient.listCategoryHeaders(Number(categoryId)) : [];
-        if (cancelled) return;
         setPage(partData);
         setCategories(categoryData);
-        setMixedCategory(mixed);
+        setMixedCategory(isMixed(categoryData));
         setCustomHeaders(headers);
       } catch (err) {
         if (!cancelled) setError(err instanceof Error ? err.message : "一覧の取得に失敗しました。");

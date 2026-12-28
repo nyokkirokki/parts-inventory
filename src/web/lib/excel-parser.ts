@@ -1,4 +1,3 @@
-import * as XLSX from "xlsx";
 import type { ImportRow } from "./import-parser";
 
 // このExcelは「1シート＝大カテゴリ」「シート内に複数の小テーブルが横並び」という不規則構造。
@@ -52,15 +51,16 @@ function cellStr(value: unknown): string {
   return String(value).trim();
 }
 
-export function parseWorkbook(buffer: ArrayBuffer): ExcelBlock[] {
-  const wb = XLSX.read(buffer, { type: "array" });
+export async function parseWorkbook(buffer: ArrayBuffer): Promise<ExcelBlock[]> {
+  const { read, utils } = await import("xlsx");
+  const wb = read(buffer, { type: "array" });
   const blocks: ExcelBlock[] = [];
 
   for (const sheetName of wb.SheetNames) {
     if (META_SHEETS.has(sheetName)) continue;
     const ws = wb.Sheets[sheetName];
     if (!ws) continue;
-    const grid = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: "", raw: true });
+    const grid = utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: "", raw: true });
     blocks.push(...parseSheet(sheetName, grid));
   }
 

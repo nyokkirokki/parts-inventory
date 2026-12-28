@@ -124,3 +124,12 @@ it("exports every matching row in list order, without the list page limit", asyn
   expect(last.body.data).toHaveLength(1);
   expect(exported.body.parts).toEqual([...first.body.data, ...last.body.data]);
 });
+
+it("finds a full model number even when legacy search text omits the suffix", async () => {
+  const { request } = createTestClient();
+  const query = "q=ATMEGA328P-PU";
+  const list = await request("/api/parts?" + query + "&overview=1");
+  expect(list.body.data).toContainEqual(expect.objectContaining({ modelNumber: "ATMEGA328P-PU" }));
+  expect(list.body.overview.stats.count).toBe(1);
+  expect((await request("/api/parts/stats?" + query)).body.data.count).toBe(1);
+});
