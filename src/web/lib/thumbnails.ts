@@ -34,6 +34,7 @@ export function makeThumbnail(bitmap: ImageBitmap, area: Crop): string {
 }
 
 // Version UUIDs change on every replacement. Never persist private images.
+const cacheLimit = 50 * 3; // One default page, including all detail photos.
 const cache = new Map<string, string>();
 const pending = new Map<string, Promise<string | undefined>>();
 const queue = new Map<string, (jpeg?: string) => void>();
@@ -55,7 +56,7 @@ async function flush() {
       const jpeg = images[key];
       if (jpeg) {
         cache.set(key, jpeg);
-        if (cache.size > 128) cache.delete(cache.keys().next().value!);
+        if (cache.size > cacheLimit) cache.delete(cache.keys().next().value!);
       }
       pending.delete(key);
       resolve(jpeg);

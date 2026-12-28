@@ -133,3 +133,38 @@ it("finds a full model number even when legacy search text omits the suffix", as
   expect(list.body.overview.stats.count).toBe(1);
   expect((await request("/api/parts/stats?" + query)).body.data.count).toBe(1);
 });
+
+it("keeps the latest five independent of page order and offset on a broad keyword match", async () => {
+  const { request, db } = createTestClient();
+  const ids: number[] = [];
+  for (let i = 0; i < 12; i++) {
+    const created = await request("/api/parts", { method: "POST", body: JSON.stringify({
+      categoryId: 2, modelNumber: "PAGE-" + i, name: "PAGE", stockQuantity: i,
+    }) });
+    ids.push(created.body.data.id);
+  }
+  await db.prepare("UPDATE parts SET updated_at = '2026-01-01' WHERE model_number LIKE 'PAGE-%'").run();
+  for (const page of [1, 2, 3, 4]) {
+    const { body } = await request("/api/parts?q=PAGE-&sort=stockQuantity&direction=asc&pageSize=5&overview=1&page=" + page);
+    expect(body.data.map((item: { id: number }) => item.id)).toEqual(ids.slice((page - 1) * 5, page * 5));
+    expect(body.overview.recent.map((item: { id: number }) => item.id)).toEqual(ids.slice(-5).reverse());
+    expect(body.overview.stats).toMatchObject({ count: 12, totalStock: 66 });
+  }
+});
+
+it("resolves exact model numbers before same-name alternatives, then falls back after archive", async () => {
+  const { request } = createTestClient();
+  async function add(modelNumber: string, name: string, alternatives: string[] = []) {
+    const result = await request("/api/parts", { method: "POST", body: JSON.stringify({
+      categoryId: 2, modelNumber, name, alternatives, stockQuantity: 1,
+    }) });
+    return result.body.data.id;
+  }
+  const named = await add("ALT-NAME", "ALT-KEY");
+  const model = await add("ALT-KEY", "Other");
+  const source = await add("ALT-SOURCE", "Source", ["ALT-KEY"]);
+  const link = async () => (await request("/api/parts/" + source)).body.data.alternatives[0].linkedPartId;
+  expect(await link()).toBe(model);
+  await request("/api/parts/" + model, { method: "DELETE" });
+  expect(await link()).toBe(named);
+});
