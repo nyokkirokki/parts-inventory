@@ -174,9 +174,17 @@ it("matches case-sensitive prefixes in both fields and handles decimal exponents
 it("rejects conflicting units on create and edit but preserves untouched legacy entries", async () => {
   const c=createTestClient();
   const categoryId=(await c.request("/api/categories",{method:"POST",body:JSON.stringify({name:"Unit validation"})})).body.data.id;
-  const write=(value:string,id?:number)=>c.request(id?"/api/parts/"+id:"/api/parts",{
-    method:id?"PUT":"POST",body:JSON.stringify({categoryId,modelNumber:"R",name:id?"edited":"initial",stockQuantity:1,
-      attributes:[{key:"抵抗値",value,unit:"nΩ"}]})});
+  const write = async (value: string, id?: number) => {
+    const url = id ? "/api/parts/" + id : "/api/parts";
+    const editRevision = id ? (await c.request(url)).body.data.editRevision : undefined;
+    return c.request(url, {
+      method: id ? "PUT" : "POST",
+      body: JSON.stringify({
+        categoryId, editRevision, modelNumber: "R", name: id ? "edited" : "initial", stockQuantity: 1,
+        attributes: [{ key: "抵抗値", value, unit: "nΩ" }],
+      }),
+    });
+  };
   expect((await write("22u")).response.status).toBe(400);
   const id=(await write("22")).body.data.id;
   expect((await write("33M",id)).response.status).toBe(400);

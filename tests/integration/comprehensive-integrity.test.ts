@@ -248,3 +248,51 @@ describe("data integrity and production-limit regressions", () => {
     expect(quantity).toBe(22);
   });
 });
+
+it.each(["create", "update"])("preserves an intervening receipt before an import %s snapshot", async action => {
+  const c = createTestClient();
+  const model = "IMPORT-RACE";
+  if (action === "update") {
+    await post(c, "/api/parts", { ...sample, modelNumber: model, stockQuantity: 1 });
+  }
+  const batch = c.db.batch.bind(c.db);
+  let id = 0;
+  c.db.batch = async statements => {
+    const result = await batch(statements);
+    // Simulate another tab immediately after the write commits, before the importer can read back.
+    const row = await c.db.prepare("SELECT id FROM parts WHERE model_number=? AND stock_quantity=9")
+      .bind(model).first<{ id: number }>();
+    if (row && !id) {
+      id = row.id;
+      const receipt = await post(c, "/api/parts/" + id + "/stock", { type: "in", quantity: 2 });
+      expect(receipt.response.status).toBe(200);
+    }
+    return result;
+  };
+  const imported = await post(c, "/api/import/parts", {
+    mode: "update", rows: [{ category: "受動部品", model_number: model, name: model, stock_quantity: 9 }],
+  });
+  c.db.batch = batch;
+  expect(imported.body.data.failed).toBe(0);
+  const url = "/api/parts/" + id;
+  const current = (await get(c, url)).body.data;
+  expect(current.stockQuantity).toBe(11);
+  const batches = (await get(c, "/api/import/batches")).body.data;
+  expect(batches).toContainEqual(expect.objectContaining({ id: imported.body.data.batchId, revertable: false }));
+  const reverted = await post(c, "/api/import/batches/" + imported.body.data.batchId + "/revert", {});
+  expect(reverted.response.status).toBe(409);
+  expect((await get(c, url)).body.data).toEqual(current);
+});
+
+it("rejects full edits from an old form without a revision after a receipt", async () => {
+  const c = createTestClient();
+  const created = await post(c, "/api/parts", sample);
+  const url = "/api/parts/" + created.body.data.id;
+  await post(c, url + "/stock", { type: "in", quantity: 2 });
+  const before = (await get(c, url)).body.data;
+  expect(before.stockQuantity).toBe(12);
+  const result = await c.request(url, { method: "PUT", body: JSON.stringify({ ...sample, memo: "old form" }) });
+  expect(result.response.status).toBe(409);
+  expect(result.body.error.code).toBe("PART_EDIT_CONFLICT");
+  expect((await get(c, url)).body.data).toEqual(before);
+});

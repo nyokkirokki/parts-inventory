@@ -65,7 +65,7 @@ export class PartsRepository {
     return row ? { id: row.id, stockQuantity: row.stock_quantity } : null;
   }
 
-  async getById(id: number): Promise<(PartSummary & Pick<PartDetail, "photoVersions" | "editRevision">) | null> {
+  async getById(id: number): Promise<(PartSummary & Pick<PartDetail, "photoVersions"> & { editRevision: number }) | null> {
     const row = await this.db
       .prepare(
         `SELECT p.*,
@@ -184,14 +184,14 @@ export class PartsRepository {
   }
 
 
-  async update(id: number, input: PartRecordInput, tagIds: number[], movement?: StockMovementInput): Promise<void> {
+  async update(id: number, input: PartRecordInput & { editRevision: number }, tagIds: number[], movement?: StockMovementInput): Promise<void> {
     const [result] = await this.writePart([
       this.db.prepare(
         "UPDATE parts SET category_id = ?, model_number = ?, name = ?, description = ?, manufacturer = ?, " +
         "footprint = ?, stock_quantity = ?, price = ?, location_id = ?, case_number = ?, purchase_url = ?, " +
         "datasheet_url = ?, memo = ?, low_stock_threshold = ?, search_text = ?, status_id = ?, " +
-        "edit_revision = COALESCE(?, edit_revision) + 1, updated_at = datetime('now') WHERE id = ?",
-      ).bind(...partValues(input), input.editRevision ?? null, id),
+        "edit_revision = ? + 1, updated_at = datetime('now') WHERE id = ?",
+      ).bind(...partValues(input), input.editRevision, id),
       ...this.photoStatements(input, id),
       ...this.replaceAttributesStatements(id, input.attributes),
       ...this.replaceTagsStatements(id, tagIds),

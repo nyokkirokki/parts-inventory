@@ -3,7 +3,7 @@ export type ImportEntryInput = {
   partId: number;
   action: "create" | "update";
   beforeJson: string | null;
-  afterJson: string;
+  afterJson: string | null;
 };
 
 export type ImportBatchSummary = {
@@ -74,7 +74,9 @@ export class ImportBatchesRepository {
     const { results } = await this.db
       .prepare(
         `SELECT *,
-            CASE WHEN reverted_at IS NULL AND datetime(created_at, '+${this.retentionDays} days') > datetime('now') THEN 1 ELSE 0 END AS revertable
+            CASE WHEN reverted_at IS NULL AND NOT EXISTS (
+              SELECT 1 FROM import_batch_entries e WHERE e.batch_id = import_batches.id AND e.after_json IS NULL
+            ) THEN 1 ELSE 0 END AS revertable
          FROM import_batches
          WHERE datetime(created_at, '+${this.retentionDays} days') > datetime('now')
          ORDER BY created_at DESC, id DESC

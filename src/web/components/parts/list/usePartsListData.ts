@@ -5,7 +5,7 @@ import { apiClient } from "../../../lib/api-client";
 import { clampPartsPage, clearMixedCategorySpecFilters } from "../../../lib/url-filters";
 
 export function usePartsListData(searchParams: URLSearchParams, setSearchParams: SetURLSearchParams, revision: number) {
-  const [page, setPage] = useState<Awaited<ReturnType<typeof apiClient.listParts>>>();
+  const [page, setPage] = useState<Awaited<ReturnType<typeof apiClient.listParts>> & { query: URLSearchParams; revision: number }>();
   const [categories, setCategories] = useState<Category[]>([]);
   const [customHeaders, setCustomHeaders] = useState<CategoryListHeader[]>([]);
   const [tags, setTags] = useState<Tag[]>([]);
@@ -58,7 +58,7 @@ export function usePartsListData(searchParams: URLSearchParams, setSearchParams:
           setSearchParams(clamped, { replace: true });
           return;
         }
-        setPage(partData);
+        setPage({ ...partData, query: searchParams, revision });
         setCategories(categoryData);
         setMixedCategory(isMixed(categoryData));
         setCustomHeaders(headers);
@@ -72,6 +72,7 @@ export function usePartsListData(searchParams: URLSearchParams, setSearchParams:
   }, [searchParams, revision, setSearchParams]);
 
   return {
+    selectionDisabled: isLoading || page?.query !== searchParams || page.revision !== revision,
     parts: page?.items ?? [],
     totalCount: page?.total ?? 0,
     stats: page?.overview?.stats ?? null,

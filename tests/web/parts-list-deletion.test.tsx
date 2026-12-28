@@ -280,3 +280,30 @@ it("does not query an invalid specification filter before checking parent catego
   expect(params.has("attrs")).toBe(false);
   expect(params.has("page")).toBe(false);
 });
+
+it("blocks selection of retained rows during category changes, including on mobile", async () => {
+  const base = { sortOrder: 0, createdAt: "", updatedAt: "" };
+  vi.mocked(apiClient.listCategories).mockResolvedValue([
+    { ...base, id: 1, name: "IC", slug: "ic" }, { ...base, id: 2, name: "抵抗", slug: "r" },
+  ]);
+  const data = (id: number) => ({ items: [part(id)], total: 1, page: 1, pageSize: 50 });
+  let finish!: (value: ReturnType<typeof data>) => void;
+  const pending = new Promise<ReturnType<typeof data>>(resolve => { finish = resolve; });
+  vi.mocked(apiClient.listParts).mockImplementation(async params => params.get("categoryId") === "2" ? pending : data(1));
+  mount("/parts?categoryId=1");
+  await screen.findByRole("row", { name: /Part-1/ });
+  fireEvent.click(screen.getByRole("button", { name: "抵抗" }));
+  await waitFor(() => expect(apiClient.listParts).toHaveBeenCalledTimes(2));
+  const boxes = [...within(screen.getByRole("table")).getAllByRole("checkbox"),
+    within(screen.getByRole("article")).getByRole("checkbox")];
+  for (const box of boxes) {
+    expect((box as HTMLInputElement).disabled).toBe(true);
+    fireEvent.click(box);
+  }
+  finish(data(2));
+  const current = await screen.findByRole("row", { name: /Part-2/ });
+  expect(screen.queryByRole("button", { name: "一括削除" })).toBeNull();
+  fireEvent.click(within(current).getByRole("checkbox"));
+  fireEvent.click(screen.getByRole("button", { name: "一括削除" }));
+  expect(apiClient.bulkArchiveParts).toHaveBeenCalledWith([2]);
+});

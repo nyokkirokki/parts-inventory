@@ -44,7 +44,7 @@ export class PartsService {
     return this.partsRepository.getAnalytics(filters);
   }
 
-  async getDetail(id: number): Promise<PartDetail> {
+  async getDetail(id: number): Promise<PartDetail & { editRevision: number }> {
     const part = await this.partsRepository.getById(id);
     if (!part) throw new AppError("PART_NOT_FOUND", "Part not found.", 404);
     const [movements, alternatives] = await Promise.all([
@@ -75,7 +75,7 @@ export class PartsService {
   async update(id: number, input: PartWriteInput): Promise<PartDetail> {
     const existing = await this.partsRepository.getById(id);
     if (!existing) throw new AppError("PART_NOT_FOUND", "Part not found.", 404);
-    if (input.editRevision !== undefined && input.editRevision !== existing.editRevision) {
+    if (input.editRevision !== existing.editRevision) {
       throw new AppError("PART_EDIT_CONFLICT", "編集中に部品が更新されました。入力内容を控えてページを再読み込みしてください。", 409);
     }
     const { record, tagIds } = await this.prepareWrite(input, existing);

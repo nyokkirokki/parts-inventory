@@ -30,7 +30,7 @@ export function PartsListPage() {
   const [mutationError, setMutationError] = useState("");
   const [revision, setRevision] = useState(0);
   const mutationLock = useRef(false);
-  const { parts, recentParts, totalCount, stats, categories, customHeaders, tags, statuses, mixedCategory, isLoading, error } =
+  const { parts, recentParts, totalCount, stats, categories, customHeaders, tags, statuses, mixedCategory, isLoading, selectionDisabled, error } =
     usePartsListData(searchParams, setSearchParams, revision);
   const sortState: SortState = useMemo(() => ({
     key: searchParams.get("sort") || null,
@@ -101,8 +101,11 @@ export function PartsListPage() {
   const columns = usePartColumns(customHeaders, mixedCategory, sortByKey, actions);
   const layout = useColumnLayout(columns, selectedCategoryId, customHeaders.length > 0);
   const sortedParts = useSortedParts(parts, columns, sortState, selectedCategoryId);
+  const canBulkEdit = !selectionDisabled && selectedIds.size > 0 &&
+    sortedParts.filter(part => selectedIds.has(part.id)).length === selectedIds.size;
 
   function toggleSelectAll() {
+    if (selectionDisabled) return;
     if (selectedIds.size === sortedParts.length) {
       setSelectedIds(new Set());
     } else {
@@ -111,6 +114,7 @@ export function PartsListPage() {
   }
 
   function toggleSelect(id: number) {
+    if (selectionDisabled) return;
     const next = new Set(selectedIds);
     if (next.has(id)) next.delete(id);
     else next.add(id);
@@ -118,13 +122,13 @@ export function PartsListPage() {
   }
 
   async function bulkArchive() {
-    if (isLoading || selectedIds.size === 0) return;
+    if (!canBulkEdit) return;
     if (!confirm(`選択された ${selectedIds.size} 件の部品をアーカイブしますか？`)) return;
     await runMutation(() => apiClient.bulkArchiveParts([...selectedIds]), "一括アーカイブに失敗しました。");
   }
 
   async function bulkUpdate(data: BulkUpdatePartsInput) {
-    if (isLoading || selectedIds.size === 0) return;
+    if (!canBulkEdit) return;
     if (await runMutation(() => apiClient.bulkUpdateParts([...selectedIds], data), "一括編集に失敗しました。")) setIsBulkEditing(false);
   }
 
@@ -282,7 +286,7 @@ export function PartsListPage() {
 
         {(mutationError || error) && <div role="alert" className="m-3 rounded border border-app bg-app-soft px-3 py-2 text-sm text-app-danger">{mutationError || error}</div>}
         <PartsListResults sortedParts={sortedParts} layout={layout} actions={actions} isLoading={isLoading}
-          selectedIds={selectedIds} toggleSelect={toggleSelect} toggleSelectAll={toggleSelectAll}
+          selectionDisabled={selectionDisabled} selectedIds={selectedIds} toggleSelect={toggleSelect} toggleSelectAll={toggleSelectAll}
           sortState={sortState} sortByKey={sortByKey} />
         {totalPages > 1 && (
           <div className="flex flex-col gap-2 border-t border-slate-200 px-3 py-2 text-xs sm:flex-row sm:items-center sm:justify-between">
@@ -327,7 +331,7 @@ export function PartsListPage() {
         </section>
       </aside>
 
-      {selectedIds.size > 0 && (
+      {canBulkEdit && (
         <div className="fixed bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-4 rounded-full border border-slate-200 bg-white/90 px-6 py-3 shadow-xl backdrop-blur-md">
           <span className="text-sm font-bold text-slate-700">{selectedIds.size} 件選択中</span>
           <div className="h-4 w-px bg-slate-200" />
@@ -339,7 +343,7 @@ export function PartsListPage() {
         </div>
       )}
 
-      {isBulkEditing && (
+      {canBulkEdit && isBulkEditing && (
         <BulkEditModal
           selectedCount={selectedIds.size}
           categories={categories}

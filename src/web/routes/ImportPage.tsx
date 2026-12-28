@@ -107,7 +107,11 @@ function RecentImports({ refreshSignal }: { refreshSignal: number }) {
                   <td className="px-3 py-2 text-slate-800">{batch.createdCount}</td>
                   <td className="px-3 py-2 text-slate-800">{batch.updatedCount}</td>
                   <td className="px-3 py-2 text-slate-800">{batch.skippedCount}</td>
-                  <td className="px-3 py-2">{batch.revertedAt ? <span className="text-slate-400">取消済</span> : <span className="text-app-link">取消可</span>}</td>
+                  <td className="px-3 py-2">
+                    {batch.revertable ? <span className="text-app-link">取消可</span> : (
+                      <span className="text-slate-400">{batch.revertedAt ? "取消済" : "取消不可"}</span>
+                    )}
+                  </td>
                   <td className="px-3 py-2">
                     {!batch.revertedAt && batch.revertable && (
                       <button className="btn text-app-danger" disabled={reverting === batch.id} onClick={() => revert(batch)}>
