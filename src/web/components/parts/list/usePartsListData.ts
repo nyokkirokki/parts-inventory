@@ -2,15 +2,19 @@ import { useEffect, useState } from "react";
 import type { SetURLSearchParams } from "react-router-dom";
 import type { Category, CategoryListHeader, PartStatus, Tag } from "@shared/types";
 import { apiClient } from "../../../lib/api-client";
-import { clampPartsPage, clearMixedCategorySpecFilters } from "../../../lib/url-filters";
+import { partsOverviewQuery, clampPartsPage, clearMixedCategorySpecFilters } from "../../../lib/url-filters";
 
 export function usePartsListData(searchParams: URLSearchParams, setSearchParams: SetURLSearchParams, revision: number) {
-  const [page, setPage] = useState<Awaited<ReturnType<typeof apiClient.listParts>> & { query: URLSearchParams; revision: number }>();
-  const [categories, setCategories] = useState<Category[]>([]);
+  type Page = Awaited<ReturnType<typeof apiClient.listParts>> & { query: URLSearchParams; revision: number };
+  const [page, setPage] = useState<Page | undefined>(() => {
+    const cached = apiClient.peekList(partsOverviewQuery(searchParams));
+    return cached && { ...cached, query: searchParams, revision };
+  });
+  const [categories, setCategories] = useState<Category[]>(() => apiClient.peekCategories() ?? []);
   const [customHeaders, setCustomHeaders] = useState<CategoryListHeader[]>([]);
   const [tags, setTags] = useState<Tag[]>([]);
   const [statuses, setStatuses] = useState<PartStatus[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(!page || !categories.length || searchParams.has("categoryId"));
   const [error, setError] = useState("");
   const [mixedCategory, setMixedCategory] = useState(false);
   const [filterError, setFilterError] = useState("");
@@ -29,10 +33,11 @@ export function usePartsListData(searchParams: URLSearchParams, setSearchParams:
 
   useEffect(() => {
     let cancelled = false;
-    setIsLoading(true);
     setError("");
-    const next = new URLSearchParams(searchParams);
-    if (!next.get("pageSize")) next.set("pageSize", localStorage.getItem("parts_page_size") ?? "50");
+    const query = partsOverviewQuery(searchParams);
+    setIsLoading(searchParams.has("categoryId") || !apiClient.peekList(query) || !apiClient.peekCategories());
+    const next = new URLSearchParams(query);
+    next.delete("overview");
     const categoryId = next.get("categoryId");
     void (async () => {
       try {
@@ -45,8 +50,6 @@ export function usePartsListData(searchParams: URLSearchParams, setSearchParams:
           return;
         }
         if (cancelled) return;
-        const query = new URLSearchParams(next);
-        query.set("overview", "1");
         const [categoryData, partData, headers] = await Promise.all([
           categoriesRequest,
           apiClient.listParts(query),

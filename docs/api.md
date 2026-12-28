@@ -80,6 +80,8 @@ Query:
 - `pageSize`: 1以上200以下
 - `attrs`: 属性条件JSON。例: `{"resistance":{"op":"gte","val":"1000"}}`
 
+一覧取得時に `overview=1&compact=1` を指定すると、検索用の `searchText` をレスポンスから省略する。
+
 ### GET `/api/parts/stats`
 
 一覧フィルタ条件に一致する合計金額、合計在庫数、件数、価格設定済み件数を返す。
@@ -180,7 +182,9 @@ Body:
 
 ### GET `/api/parts/:id/movements`
 
-在庫変更履歴を返す。
+在庫変更履歴を新しい順に返す。`limit`（1〜100）で件数、`before` で前ページの末尾の履歴IDを指定できる。指定した履歴自体は含まない。
+
+部品詳細のGETと在庫変更のPOSTは `movementLimit`（1〜100）で返却する履歴件数を制限できる。いずれも件数の指定を省略すると全件を返す。
 
 ## Categories
 

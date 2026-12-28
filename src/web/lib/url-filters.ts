@@ -27,6 +27,13 @@ export function toggleSearchParamValue(params: URLSearchParams, key: string, val
   return next;
 }
 
+export function partsOverviewQuery(search: URLSearchParams) {
+  const query = new URLSearchParams(search);
+  if (!query.get("pageSize")) query.set("pageSize", localStorage.getItem("parts_page_size") ?? "50");
+  query.set("overview", "1");
+  return query;
+}
+
 // Clamp to the server's actual page count after deletion, preserving all filters.
 export function clampPartsPage(params: URLSearchParams, total: number, pageSize: number): URLSearchParams | null {
   const requested = Number(params.get("page") ?? "1");

@@ -31,9 +31,10 @@ export async function listWithOverview(db: D1Database, filters: PartListFilters)
   const spec = specificationSort(filters);
   const { size, offset } = pageBounds(filters);
   const { results } = await db.prepare(`
-    ${spec ? spec.prefix + "," : "WITH"} matches AS MATERIALIZED (
-      SELECT p.id, p.model_number, p.updated_at, p.price, p.stock_quantity,
-             ROW_NUMBER() OVER (ORDER BY ${spec?.order ?? buildOrderBy(filters)}) AS pos
+    ${spec ? spec.prefix + "," : "WITH"} summary AS MATERIALIZED (
+      SELECT ${totalsSql},
+             json_group_array(p.id ORDER BY ${spec?.order ?? buildOrderBy(filters)}) AS ordered_ids,
+             json_group_array(p.id ORDER BY p.updated_at DESC, p.id DESC) AS recent_ids
       FROM parts p
       JOIN categories c ON c.id = p.category_id
       LEFT JOIN categories parent ON parent.id = c.parent_id
@@ -41,24 +42,28 @@ export async function listWithOverview(db: D1Database, filters: PartListFilters)
       LEFT JOIN part_statuses s ON s.id = p.status_id
       ${spec?.join ?? ""}
       WHERE ${where}
-    ), summary AS (
-      SELECT ${totalsSql},
-             (SELECT json_group_array(json_object('id', id, 'modelNumber', model_number, 'updatedAt', updated_at))
-              FROM (SELECT id, model_number, updated_at FROM matches ORDER BY updated_at DESC, id DESC LIMIT 5)) AS recent
-      FROM matches p
+    ), page AS (
+      SELECT j.key AS pos, j.value AS id FROM summary, json_each(summary.ordered_ids) j
+      LIMIT ? OFFSET ?
+    ), overview AS MATERIALIZED (
+      SELECT count, valuedCount, totalValue, totalStock,
+             (SELECT json_group_array(json_object('id', r.id, 'modelNumber', r.model_number, 'updatedAt', r.updated_at) ORDER BY newest.key)
+              FROM (SELECT key, value FROM json_each(summary.recent_ids) LIMIT 5) newest
+              JOIN parts r ON r.id = newest.value) AS recent
+      FROM summary
     )
     SELECT p.*, c.name AS category_name, parent.name AS category_parent_name, c.slug AS category_slug,
            l.name AS location_name, l.code AS location_code, s.name AS status_name, s.slug AS status_slug,
-           s.color AS status_color, summary.*
-    FROM summary
-    LEFT JOIN matches m ON m.pos > ? AND m.pos <= ?
+           s.color AS status_color, overview.*
+    FROM overview
+    LEFT JOIN page m ON TRUE
     LEFT JOIN parts p ON p.id = m.id
     LEFT JOIN categories c ON c.id = p.category_id
     LEFT JOIN categories parent ON parent.id = c.parent_id
     LEFT JOIN locations l ON l.id = p.location_id
     LEFT JOIN part_statuses s ON s.id = p.status_id
     ORDER BY m.pos
-  `).bind(...(spec?.params ?? []), ...params, offset, offset + size).all<DbPartRow & Totals & { recent: string }>();
+  `).bind(...(spec?.params ?? []), ...params, size, offset).all<DbPartRow & Totals & { recent: string }>();
   const row = results[0];
   return {
     items: await hydrateParts(db, results.filter(item => item.id != null)),

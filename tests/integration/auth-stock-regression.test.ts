@@ -72,3 +72,24 @@ describe("stock / movement regression matrix", () => {
     expect(history.body.data).toHaveLength(1);
   });
 });
+
+it("pages history across tied timestamps and new receipts without skipping or repeating movements", async () => {
+  const created = await client.request("/api/parts", { method: "POST", body: JSON.stringify({
+    categoryId: 2, modelNumber: "CURSOR-1", name: "History", stockQuantity: 1,
+  }) });
+  const id = created.body.data.id;
+  const path = "/api/parts/" + id;
+  const receipt = (limit: number) => client.request(path + "/stock?movementLimit=" + limit, {
+    method: "POST", body: JSON.stringify({ type: "in", quantity: 1 }),
+  });
+  for (let i = 0; i < 4; i++) expect((await receipt(1)).body.data.movements).toHaveLength(1);
+  await client.db.prepare("UPDATE stock_movements SET created_at='2020-01-01' WHERE part_id=?").bind(id).run();
+  const all = (await client.request(path + "/movements")).body.data;
+  const first = (await client.request(path + "?movementLimit=2")).body.data.movements;
+  expect(first).toEqual(all.slice(0, 2));
+  await receipt(1);
+  const second = (await client.request(path + "/movements?limit=3&before=" + first[1].id)).body.data;
+  expect([...first, ...second]).toEqual(all);
+  expect((await receipt(0)).response.status).toBe(400);
+  expect((await client.request(path)).body.data.movements).toHaveLength(6);
+});

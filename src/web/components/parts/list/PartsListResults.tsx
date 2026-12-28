@@ -120,7 +120,7 @@ export function PartsListResults({
           <tbody>
             {sortedParts.map((part) => (
               <Fragment key={part.id}>
-                <tr onClick={() => navigate(`/parts/${part.id}`)} className={`cursor-pointer ${selectedIds.has(part.id) ? "bg-app-soft/30" : ""}`}>
+                <tr onClick={() => navigate(`/parts/${part.id}`, { state: actions.detailState })} className={`cursor-pointer ${selectedIds.has(part.id) ? "bg-app-soft/30" : ""}`}>
                   <td className="text-center" onClick={(event) => event.stopPropagation()}>
                     {isAdmin && <input type="checkbox" disabled={selectionDisabled} checked={selectedIds.has(part.id)} onChange={() => toggleSelect(part.id)} />}
                   </td>
@@ -158,14 +158,14 @@ export function PartsListResults({
       </div>}
       {wide !== true && <div className="grid gap-2 p-3 md:hidden">
         {sortedParts.map((part, index) => (
-          <article key={part.id} className={`relative rounded-md border border-slate-200 bg-white p-3 ${selectedIds.has(part.id) ? "border-app ring-1 ring-app" : ""}`} onClick={() => navigate(`/parts/${part.id}`)}>
+          <article key={part.id} className={`relative rounded-md border border-slate-200 bg-white p-3 ${selectedIds.has(part.id) ? "border-app ring-1 ring-app" : ""}`} onClick={() => navigate(`/parts/${part.id}`, { state: actions.detailState })}>
             <div className="absolute left-3 top-3" onClick={(e) => e.stopPropagation()}>
               {isAdmin && <input type="checkbox" disabled={selectionDisabled} checked={selectedIds.has(part.id)} onChange={() => toggleSelect(part.id)} />}
             </div>
             <div className="flex min-w-0 items-start justify-between gap-2 pl-7">
               <PartThumbnail version={part.thumbnailVersion} size={52} group={mobilePhotos[Math.floor(index / photoGroupSize)]} />
               <div className="min-w-0 flex-1">
-                <Link className="mobile-part-title block text-base font-semibold text-app-link" to={`/parts/${part.id}`} onClick={(event) => event.stopPropagation()}>{part.modelNumber}</Link>
+                <Link className="mobile-part-title block text-base font-semibold text-app-link" state={actions.detailState} to={`/parts/${part.id}`} onClick={(event) => event.stopPropagation()}>{part.modelNumber}</Link>
                 <p className="mobile-part-meta mt-1 text-xs text-slate-500 [overflow-wrap:anywhere]" title={formatCategoryPath(part)}>{formatCategoryPath(part)}</p>
               </div>
               {isLowStock(part) && <span className="badge shrink-0 bg-app-soft text-app-danger">低在庫</span>}

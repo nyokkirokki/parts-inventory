@@ -195,3 +195,41 @@ it("releases failed reads for retry and keeps structured errors for both reads a
   expect(fetchMock.mock.calls[1][1]).toMatchObject({ method: "POST", body: "{}" });
   await expect(apiClient.getPart(7)).resolves.toEqual({ id: 7 });
 });
+
+it("keeps unrelated details on a receipt while invalidating list previews and the changed part", async () => {
+  const query = new URLSearchParams("overview=1&pageSize=50");
+  fetchMock.mockResolvedValueOnce(jsonResponse([{ id: 2 }])).mockResolvedValue(jsonResponse({ id: 2 }));
+  await apiClient.listParts(query);
+  expect(apiClient.peekList(query)?.items).toEqual([{ id: 2 }]);
+  await apiClient.getPart(2);
+  await apiClient.getPart(21);
+  await apiClient.changeStock(2, { type: "in", quantity: 1 });
+  expect(apiClient.peekList(query)).toBeUndefined();
+  fetchMock.mockClear();
+  await apiClient.getPart(21);
+  expect(fetchMock).not.toHaveBeenCalled();
+  await apiClient.getPart(2);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+it("does not show expired previews or use stale detail as a fresh stock check", async () => {
+  vi.useFakeTimers();
+  fetchMock.mockResolvedValueOnce(jsonResponse([])).mockResolvedValueOnce(jsonResponse({ id: 1, stockQuantity: 4 }))
+    .mockResolvedValueOnce(jsonResponse({ id: 1, stockQuantity: 6 }));
+  const query = new URLSearchParams("overview=1");
+  await apiClient.listParts(query);
+  await apiClient.getPart(1);
+  vi.advanceTimersByTime(31000);
+  expect(apiClient.peekList(query)).toBeUndefined();
+  expect((await apiClient.getPart(1)).stockQuantity).toBe(6);
+});
+
+it("returns refreshed quantities on the first list visit after expiry", async () => {
+  vi.useFakeTimers();
+  fetchMock.mockResolvedValueOnce(jsonResponse([{ id: 1, stockQuantity: 5 }]))
+    .mockResolvedValueOnce(jsonResponse([{ id: 1, stockQuantity: 9 }]));
+  const query = new URLSearchParams("overview=1&pageSize=50");
+  await apiClient.listParts(query);
+  vi.advanceTimersByTime(31_000);
+  expect((await apiClient.listParts(query)).items[0].stockQuantity).toBe(9);
+});

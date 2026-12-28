@@ -43,7 +43,7 @@ export function PartsListPage() {
   const [isBulkEditing, setIsBulkEditing] = useState(false);
 
   useEffect(() => {
-    setSelectedIds(new Set());
+    setSelectedIds(previous => previous.size ? new Set() : previous);
     setIsBulkEditing(false);
   }, [searchParams]);
 
@@ -96,8 +96,8 @@ export function PartsListPage() {
     navigate(`/parts/new?duplicate=${part.id}`);
   }, [navigate]);
 
-  const actions = useMemo(() => ({ archivePart, restorePart, permanentlyDeletePart, duplicatePart }),
-    [archivePart, restorePart, permanentlyDeletePart, duplicatePart]);
+  const actions = useMemo(() => ({ detailState: { partsSearch: searchParams.toString() }, archivePart, restorePart, permanentlyDeletePart, duplicatePart }),
+    [searchParams, archivePart, restorePart, permanentlyDeletePart, duplicatePart]);
   const columns = usePartColumns(customHeaders, mixedCategory, sortByKey, actions);
   const layout = useColumnLayout(columns, selectedCategoryId, customHeaders.length > 0);
   const sortedParts = useSortedParts(parts, columns, sortState, selectedCategoryId);
@@ -319,7 +319,7 @@ export function PartsListPage() {
         <section className="panel-card p-3">
           <h2 className="mb-2 text-sm font-semibold">最近の変更</h2>
           <div className="grid gap-2 text-xs">
-            {recentParts.map((part) => <Link key={part.id} to={`/parts/${part.id}`} className="flex justify-between gap-2 border-b border-slate-100 pb-1"><span>{part.modelNumber}</span><span className="text-slate-500">{formatDate(part.updatedAt)}</span></Link>)}
+            {recentParts.map((part) => <Link key={part.id} state={actions.detailState} to={`/parts/${part.id}`} className="flex justify-between gap-2 border-b border-slate-100 pb-1"><span>{part.modelNumber}</span><span className="text-slate-500">{formatDate(part.updatedAt)}</span></Link>)}
           </div>
         </section>
         <section className="panel-card p-3">

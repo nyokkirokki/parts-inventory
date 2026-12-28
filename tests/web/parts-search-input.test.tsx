@@ -37,7 +37,7 @@ describe("PartsSearchInput", () => {
     fireEvent.change(input, { target: { value: "a" } });
     vi.advanceTimersByTime(200);
     fireEvent.change(input, { target: { value: "abc" } });
-    vi.advanceTimersByTime(399);
+    vi.advanceTimersByTime(219);
     expect(onValueChange).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
     expect(onValueChange).toHaveBeenCalledTimes(1);

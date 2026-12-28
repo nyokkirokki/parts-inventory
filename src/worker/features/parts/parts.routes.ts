@@ -83,6 +83,10 @@ partsRoutes.get("/", async (c) => {
   const filters = getFilters(c.req.url);
   if (c.req.query("overview") === "1") {
     const { items, total, overview } = await service.listWithOverview(filters);
+    // The UI searches on the server and never renders the denormalized search text.
+    if (c.req.query("compact") === "1") {
+      for (const item of items) delete item.searchText;
+    }
     return c.json({ data: items, total, overview, page: filters.page, pageSize: filters.pageSize });
   }
   const result = await service.list(filters);
@@ -116,9 +120,11 @@ partsRoutes.get("/thumbnails", async (c) => {
   return c.json({ data: Object.fromEntries(rows.results.map(row => [row.version, row.jpeg])) });
 });
 
+const historyLimit = z.coerce.number().int().min(1).max(100).optional();
+
 partsRoutes.get("/:id", async (c) => {
   const service = createService(getDb(c.env));
-  return c.json({ data: await service.getDetail(Number(c.req.param("id"))) });
+  return c.json({ data: await service.getDetail(Number(c.req.param("id")), historyLimit.parse(c.req.query("movementLimit"))) });
 });
 
 partsRoutes.post("/bulk/archive", async (c) => {
@@ -170,10 +176,12 @@ partsRoutes.delete("/:id/permanent", async (c) => {
 partsRoutes.post("/:id/stock", async (c) => {
   const input = stockChangeSchema.parse(await parseJsonBody(c));
   const service = createService(getDb(c.env));
-  return c.json({ data: await service.changeStock(Number(c.req.param("id")), input) });
+  return c.json({ data: await service.changeStock(Number(c.req.param("id")), input, historyLimit.parse(c.req.query("movementLimit"))) });
 });
 
 partsRoutes.get("/:id/movements", async (c) => {
   const service = createService(getDb(c.env));
-  return c.json({ data: await service.listMovements(Number(c.req.param("id"))) });
+  const before = z.coerce.number().int().positive().safe().optional().parse(c.req.query("before"));
+  const limit = historyLimit.parse(c.req.query("limit"));
+  return c.json({ data: await service.listMovements(Number(c.req.param("id")), limit, before) });
 });
