@@ -3,6 +3,7 @@ import type { PartSummary } from "@shared/types";
 import { useAccess } from "../../../lib/access";
 
 export type PartActionsProps = {
+  detailState?: { partsSearch: string };
   archivePart: (part: PartSummary) => void;
   restorePart: (part: PartSummary) => void;
   permanentlyDeletePart: (part: PartSummary) => void;
@@ -20,7 +21,7 @@ export function PartActions({ part, actions, mobile = false }: {
   const danger = mobile ? "btn text-app-danger" : "text-app-danger hover:underline";
   return (
     <>
-      <Link className={link} to={`/parts/${part.id}`}>詳細</Link>
+      <Link className={link} state={actions.detailState} to={`/parts/${part.id}`}>詳細</Link>
       {canEdit && <Link className={link} to={`/parts/${part.id}/edit`}>編集</Link>}
       {canEdit && <button className={link} onClick={() => duplicatePart(part)}>複製</button>}
       {isAdmin && (part.archivedAt ? (

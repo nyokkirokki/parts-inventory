@@ -31,7 +31,10 @@ export function useColumnLayout(columns: ColumnDefinition[], selectedCategoryId:
   const resize = useRef<AbortController | null>(null);
   useEffect(() => () => resize.current?.abort(), [columnOrderScope]);
 
+  const loadedScope = useRef(columnOrderScope);
   useEffect(() => {
+    if (loadedScope.current === columnOrderScope) return;
+    loadedScope.current = columnOrderScope;
     setDraggingColumn(null);
     setColumnOrder(dedupeKeys(getStoredColumnOrder(columnOrderScope) ?? []));
     setHiddenColumns(

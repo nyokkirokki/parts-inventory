@@ -2,12 +2,13 @@ import { PartThumbnail } from "../components/parts/PartThumbnail";
 import { useAccess } from "../lib/access";
 import { SpecText } from "../components/parts/SpecText";
 import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
-import type { PartDetail } from "@shared/types";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import type { PartDetail, PartSummary } from "@shared/types";
 import { StockAdjuster } from "../components/parts/StockAdjuster";
 import { PartProjectsPanel } from "../components/parts/PartProjectsPanel";
 import { Skeleton } from "../components/ui/Skeleton";
-import { apiClient } from "../lib/api-client";
+import { partsOverviewQuery } from "../lib/url-filters";
+import { apiClient, movementPageSize } from "../lib/api-client";
 import { formatCategoryPath, formatDate, formatPrice } from "../lib/format";
 import { readPartAttributes } from "@shared/part-attributes";
 
@@ -19,6 +20,11 @@ export function PartDetailPage() {
 function PartDetailContent({ id }: { id: number }) {
   const { isAdmin, canEdit } = useAccess();
   const navigate = useNavigate();
+  const { state } = useLocation();
+  const search = typeof state?.partsSearch === "string" ? state.partsSearch : undefined;
+  const back = search ? "/parts?" + search : "/parts";
+  const [preview] = useState(() => search === undefined ? undefined :
+    apiClient.peekList(partsOverviewQuery(new URLSearchParams(search)))?.items.find(item => item.id === id));
   const [part, setPart] = useState<PartDetail | null>(null);
   const [error, setError] = useState("");
 
@@ -43,7 +49,7 @@ function PartDetailContent({ id }: { id: number }) {
   }, [id, revision]);
 
   if (error && !part) return <div className="p-4 text-app-danger">{error}</div>;
-  if (!part) return <PartDetailSkeleton />;
+  if (!part) return <PartDetailSkeleton preview={preview} />;
   const displayAttributes = readPartAttributes(part);
 
   async function archivePart() {
@@ -93,7 +99,7 @@ function PartDetailContent({ id }: { id: number }) {
             <p className="mt-1 max-w-3xl break-words text-sm text-slate-500">{part.description}</p>
           </div>
           <div className="flex w-full flex-wrap gap-1 sm:w-auto sm:justify-end">
-            <Link to="/parts" className="btn">一覧へ戻る</Link>
+            <Link to={back} className="btn">一覧へ戻る</Link>
             {canEdit && <Link to={`/parts/${part.id}/edit`} className="btn btn-primary">編集</Link>}
             {isAdmin && (part.archivedAt ? (
               <>
@@ -145,7 +151,7 @@ function PartDetailContent({ id }: { id: number }) {
       </section>
 
       <aside className="grid min-w-0 content-start gap-3">
-        {canEdit && <StockAdjuster partId={part.id} onChanged={load} />}
+        {canEdit && <StockAdjuster partId={part.id} onChanged={updated => { if (mounted.current && updated.id === id) setPart(updated); }} />}
         <section className="panel-card p-3">
           <h2 className="mb-2 text-sm font-semibold">メモ</h2>
           <p className="whitespace-pre-wrap break-words text-sm text-slate-600">{part.memo || "メモなし"}</p>
@@ -199,41 +205,28 @@ function PartDetailContent({ id }: { id: number }) {
         </div>
       </section>
 
-      <section className="panel-card p-3 sm:p-4 lg:col-span-2">
-        <h2 className="mb-3 text-sm font-semibold">在庫変動履歴</h2>
-        <div className="overflow-auto">
-          <table className="dense-table w-full min-w-[760px]">
-            <thead><tr><th>作成日時</th><th>操作種別</th><th>変更前</th><th>変更数量</th><th>変更後</th><th>理由</th><th>メモ</th></tr></thead>
-            <tbody>
-              {part.movements.map((movement) => (
-                <tr key={movement.id}>
-                  <td>{formatDate(movement.createdAt)}</td>
-                  <td>{movement.movementType}</td>
-                  <td>{movement.quantityBefore}</td>
-                  <td>{movement.quantityDelta}</td>
-                  <td>{movement.quantityAfter}</td>
-                  <td>{movement.reason || "-"}</td>
-                  <td>{movement.memo || "-"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <MovementHistory key={part.movements[0]?.id ?? 0} part={part} />
     </div>
   );
 }
 
 // 詳細本体と同じグリッド・高さで領域を予約し、読み込み時のシフトを抑える。
-function PartDetailSkeleton() {
+function PartDetailSkeleton({ preview }: { preview?: PartSummary }) {
   return (
     <div className="grid min-w-0 gap-3 lg:grid-cols-[minmax(0,1fr)_320px]">
       <section className="panel-card p-3 sm:p-4">
         <div className="flex flex-col items-start justify-between gap-3 sm:flex-row">
           <div className="min-w-0 space-y-2">
-            <Skeleton className="h-3 w-24" />
-            <Skeleton className="h-7 w-48" />
-            <Skeleton className="h-4 w-64" />
+            {preview ? <>
+              <span className="text-xs">{formatCategoryPath(preview)}</span>
+              {preview.thumbnailVersion && <div><PartThumbnail version={preview.thumbnailVersion} size={160} /></div>}
+              <h1 className="break-words text-xl font-semibold sm:text-2xl">{preview.modelNumber}</h1>
+              <p className="text-sm text-slate-500">{preview.description}</p>
+            </> : <>
+              <Skeleton className="h-3 w-24" />
+              <Skeleton className="h-7 w-48" />
+              <Skeleton className="h-4 w-64" />
+            </>}
           </div>
           <div className="flex w-full flex-wrap gap-1 sm:w-auto sm:justify-end">
             <Skeleton className="h-8 w-20" />
@@ -273,5 +266,52 @@ function PartDetailSkeleton() {
         </div>
       </section>
     </div>
+  );
+}
+
+function MovementHistory({ part }: { part: PartDetail }) {
+  const [items, setItems] = useState(part.movements);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const more = items.length > movementPageSize;
+  const rows = more ? items.slice(0, -1) : items;
+
+  async function loadOlder() {
+    setLoading(true);
+    setError("");
+    try {
+      const next = await apiClient.olderMovements(part.id, rows[rows.length - 1].id);
+      setItems([...rows, ...next]);
+    } catch {
+      setError("履歴を取得できませんでした。もう一度お試しください。");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <section className="panel-card p-3 sm:p-4 lg:col-span-2">
+      <h2 className="mb-3 text-sm font-semibold">在庫変動履歴</h2>
+      <div className="overflow-auto">
+        <table className="dense-table w-full min-w-[760px]">
+          <thead><tr><th>作成日時</th><th>操作種別</th><th>変更前</th><th>変更数量</th><th>変更後</th><th>理由</th><th>メモ</th></tr></thead>
+          <tbody>
+            {rows.map((movement) => (
+              <tr key={movement.id}>
+                <td>{formatDate(movement.createdAt)}</td>
+                <td>{movement.movementType}</td>
+                <td>{movement.quantityBefore}</td>
+                <td>{movement.quantityDelta}</td>
+                <td>{movement.quantityAfter}</td>
+                <td>{movement.reason || "-"}</td>
+                <td>{movement.memo || "-"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      {more && <button className="btn" disabled={loading} onClick={loadOlder}>さらに表示</button>}
+    </section>
   );
 }

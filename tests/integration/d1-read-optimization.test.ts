@@ -168,3 +168,12 @@ it("resolves exact model numbers before same-name alternatives, then falls back 
   await request("/api/parts/" + model, { method: "DELETE" });
   expect(await link()).toBe(named);
 });
+
+it("omits only search text when requesting a compact overview", async () => {
+  const { request } = createTestClient();
+  const path = "/api/parts?overview=1&q=ATMEGA328P-PU";
+  const full = (await request(path)).body;
+  expect(full.data[0].searchText).toBeDefined();
+  for (const item of full.data) delete item.searchText;
+  expect((await request(path + "&compact=1")).body).toEqual(full);
+});

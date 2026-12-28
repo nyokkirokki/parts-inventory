@@ -32,9 +32,9 @@ async function partDetails(request: APIRequestContext, id: number) {
   return (await response.json()).data;
 }
 
-test("Basic Auth protects both the SPA shell and the API", async ({ playwright, page }) => {
+test("Basic Auth protects both the SPA shell and the API", async ({ playwright, page, baseURL }) => {
   const anonymous = await playwright.request.newContext({
-    baseURL: "http://127.0.0.1:8787",
+    baseURL,
     // Explicitly override credentials inherited from Playwright's global
     // httpCredentials config. Otherwise the "anonymous" probe can retry a
     // 401 with the valid E2E account and incorrectly appear to bypass auth.
@@ -439,4 +439,26 @@ test("mounts only the active layout and keeps list data on resize", async ({ pag
     await expect(width < 768 ? rows : cards).toHaveCount(0);
   }
   expect(loads).toBe(before);
+});
+
+test("opens a read-only preview while loading and returns to the same search", async ({ page, request }) => {
+  const model = uniq();
+  const item = await seedPart(request, model);
+  await page.goto("/parts?q=" + model);
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route(url => url.pathname === "/api/parts/" + item.id, async route => {
+    await gate;
+    await route.continue();
+  });
+  try {
+    await page.getByRole("link", { name: model, exact: true }).first().click();
+    await expect(page.getByRole("heading", { name: model, exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "在庫数変更" })).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await expect(page.getByRole("heading", { name: "在庫数変更" })).toBeVisible();
+  await page.getByRole("link", { name: "一覧へ戻る" }).click();
+  await expect(page.getByRole("textbox", { name: "部品を検索" })).toHaveValue(model);
 });

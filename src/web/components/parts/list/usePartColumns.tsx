@@ -53,7 +53,7 @@ export function usePartColumns(
         width: "w-64",
         render: (part) => (
           <div className="flex flex-col">
-            <Link className="font-semibold text-app-link hover:underline" to={`/parts/${part.id}`} onClick={(event) => event.stopPropagation()}>
+            <Link className="font-semibold text-app-link hover:underline" state={actions.detailState} to={`/parts/${part.id}`} onClick={(event) => event.stopPropagation()}>
               {part.modelNumber}
             </Link>
             {part.name && part.name !== part.modelNumber && (
@@ -272,7 +272,7 @@ export function usePartColumns(
         if (header.fieldKey === "name") {
           return { key: "name", label: header.label, sortable: true, type: "string",
             width: "w-64",
-            render: (part) => <Link to={`/parts/${part.id}`} className="text-app-link hover:underline">{part.name || part.modelNumber}</Link>,
+            render: (part) => <Link state={actions.detailState} to={`/parts/${part.id}`} className="text-app-link hover:underline">{part.name || part.modelNumber}</Link>,
             sortValue: (part) => part.name };
         }
         const found = defaultColumns.find((c) => c.key === header.fieldKey);

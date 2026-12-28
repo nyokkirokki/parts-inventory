@@ -33,7 +33,7 @@ export function PartsSearchInput({ value, onValueChange }: PartsSearchInputProps
     window.clearTimeout(timer.current);
     if (isComposingRef.current) return;
     if (!nextValue) commit("");
-    else timer.current = window.setTimeout(() => commit(nextValue), 400);
+    else timer.current = window.setTimeout(() => commit(nextValue), 220);
   }
 
   function handleCompositionStart() {

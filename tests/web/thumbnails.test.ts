@@ -66,3 +66,21 @@ it("keeps a full page of three photos per part and evicts the least recently use
   expect(fetchMock.mock.calls[1][0]).toContain("v=" + keys[1]);
   expect(fetchMock.mock.calls[1][0]).not.toContain(keys[0]);
 });
+
+it("limits concurrent image batches to three even during another scroll", async () => {
+  vi.useFakeTimers();
+  const finish: (() => void)[] = [];
+  const fetchMock = vi.fn(() => new Promise(resolve => finish.push(() => resolve({ ok: false }))));
+  vi.stubGlobal("fetch", fetchMock);
+  const pending = Array.from({ length: 72 }, () => loadThumbnail(crypto.randomUUID()));
+  await vi.advanceTimersByTimeAsync(50);
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+  pending.push(loadThumbnail(crypto.randomUUID()));
+  await vi.advanceTimersByTimeAsync(50);
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+  finish.shift()!();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(fetchMock).toHaveBeenCalledTimes(4);
+  finish.forEach(done => done());
+  await Promise.all(pending);
+});

@@ -347,10 +347,12 @@ export class PartsRepository {
     }
   }
 
-  async listMovements(partId: number): Promise<StockMovement[]> {
+  async listMovements(partId: number, limit?: number, before?: number): Promise<StockMovement[]> {
     const { results } = await this.db
-      .prepare("SELECT * FROM stock_movements WHERE part_id = ? ORDER BY created_at DESC, id DESC")
-      .bind(partId)
+      .prepare(`SELECT * FROM stock_movements WHERE part_id = ?
+        ${before ? "AND (created_at, id) < (SELECT created_at, id FROM stock_movements WHERE part_id = ? AND id = ?)" : ""}
+        ORDER BY created_at DESC, id DESC LIMIT ?`)
+      .bind(partId, ...(before ? [partId, before] : []), limit ?? -1)
       .all<DbStockMovementRow>();
     return results.map(mapMovement);
   }

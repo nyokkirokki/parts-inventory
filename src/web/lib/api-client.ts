@@ -89,9 +89,29 @@ function setCacheEntry(key: string, data: unknown, ttl: number): void {
   cache.set(key, { data, freshUntil: now + ttl, staleUntil: now + ttl + STALE_GRACE_MS });
 }
 
-function invalidateCache(prefix: string): void {
+function fresh<T>(path: string): T | undefined {
+  const entry = cache.get(cacheKey(path));
+  if (entry && entry.freshUntil > Date.now()) return entry.data as T;
+}
+
+type PageBody = { data: PartSummary[]; total: number; page: number; pageSize: number; overview?: PartsOverview };
+
+function listPath(query: URLSearchParams) {
+  const params = new URLSearchParams(query);
+  if (params.get("overview") === "1") params.set("compact", "1");
+  return `/api/parts?${params}`;
+}
+
+function toPage(body: PageBody) {
+  return { items: body.data, total: body.total, page: body.page, pageSize: body.pageSize, overview: body.overview };
+}
+
+function invalidateCache(prefix: string, stockPart?: string): void {
   for (const entries of [cache, inflight]) {
     for (const key of entries.keys()) {
+      // A quantity change cannot alter another part's detail or alternative links.
+      const detail = stockPart && /^\/api\/parts\/(\d+)(?:[/?]|$)/.exec(key);
+      if (detail && detail[1] !== stockPart) continue;
       if (key.startsWith(prefix)) entries.delete(key);
     }
   }
@@ -161,7 +181,8 @@ async function requestBody<TBody>(path: string, init: RequestInit = {}): Promise
   if (method !== "GET") {
     const body = await fetchJson<TBody>(path, fetchInit);
     const segment = path.replace(/^\/api\//, "").split(/[/?]/)[0];
-    invalidateCache(`/api/${segment}`);
+    const stockPart = /^\/api\/parts\/(\d+)\/stock$/.exec(pathnameOf(path))?.[1];
+    invalidateCache(`/api/${segment}`, stockPart);
     if (segment !== "parts") invalidateCache("/api/parts");
     // Part edits and imports also affect project costs and category counts.
     if (segment === "parts" || segment === "import") {
@@ -205,7 +226,16 @@ function write<T>(method: "POST" | "PUT", path: string, data: unknown) {
   return request<T>(path, { method, body: JSON.stringify(data) });
 }
 
+export const movementPageSize = 30;
+
 export const apiClient = {
+  peekList(search: URLSearchParams) {
+    const body = fresh<PageBody>(listPath(search));
+    return body && toPage(body);
+  },
+  peekCategories() {
+    return fresh<ApiEnvelope<Category[]>>("/api/categories")?.data;
+  },
   async session(): Promise<{ role: AccessRole }> {
     const body = await requestBody<ApiEnvelope<{ role: AccessRole }>>("/api/session", {
       cache: "no-store", signal: AbortSignal.timeout(10_000),
@@ -222,15 +252,19 @@ export const apiClient = {
   async listParts(search: URLSearchParams): Promise<{
     items: PartSummary[]; total: number; page: number; pageSize: number; overview?: PartsOverview;
   }> {
-    const url = `/api/parts?${search.toString()}`;
-    const body = await requestBody<{ data: PartSummary[]; total: number; page: number; pageSize: number; overview?: PartsOverview }>(url);
-    return { items: body.data, total: body.total, page: body.page, pageSize: body.pageSize, overview: body.overview };
+    const url = listPath(search);
+    return toPage(await requestBody<PageBody>(url));
   },
   listAttributeValues(key: string) {
     return request<{ value: string; unit: string | null; count: number }[]>(`/api/parts/attribute-values?key=${encodeURIComponent(key)}`);
   },
   getPart(id: number, refresh = false) {
-    return request<PartDetail>(`/api/parts/${id}`, refresh ? { cache: "no-store" } : {});
+    const path = `/api/parts/${id}?movementLimit=${movementPageSize + 1}`;
+    // Expired inventory must be revalidated before enabling writes.
+    return request<PartDetail>(path, refresh || !fresh(path) ? { cache: "no-store" } : {});
+  },
+  olderMovements(id: number, before: number) {
+    return request<PartDetail["movements"]>(`/api/parts/${id}/movements?limit=${movementPageSize + 1}&before=${before}`);
   },
   createPart(input: PartWriteInput) {
     return write<PartDetail>("POST", "/api/parts", input);
@@ -254,7 +288,7 @@ export const apiClient = {
     return request<{ ok: true }>(`/api/parts/${id}/permanent`, { method: "DELETE" });
   },
   changeStock(id: number, input: { type: "in" | "out" | "set" | "adjustment" | "use" | "dispose"; quantity: number; reason?: string; memo?: string }) {
-    return write<PartDetail>("POST", `/api/parts/${id}/stock`, input);
+    return write<PartDetail>("POST", `/api/parts/${id}/stock?movementLimit=${movementPageSize + 1}`, input);
   },
   listCategories() {
     return request<Category[]>("/api/categories");

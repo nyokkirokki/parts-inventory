@@ -39,29 +39,42 @@ const cache = new Map<string, string>();
 const pending = new Map<string, Promise<string | undefined>>();
 const queue = new Map<string, (jpeg?: string) => void>();
 
-async function flush() {
-  const entries = [...queue];
-  queue.clear();
-  for (let i = 0; i < entries.length; i += thumbnailBatchSize) {
-    const batch = entries.slice(i, i + thumbnailBatchSize);
-    const query = new URLSearchParams(batch.map(([key]) => ["v", key]));
-    let images: Record<string, string> = {};
-    try {
-      const response = await fetch("/api/parts/thumbnails?" + query, { cache: "no-store", signal: AbortSignal.timeout(12_000) });
-      if (response.ok) images = (await response.json() as { data?: Record<string, string> }).data ?? {};
-    } catch {
-      // A temporary failure must not break inventory browsing. Retry on remount.
-    }
-    for (const [key, resolve] of batch) {
-      const jpeg = images[key];
-      if (jpeg) {
-        cache.set(key, jpeg);
-        if (cache.size > cacheLimit) cache.delete(cache.keys().next().value!);
-      }
-      pending.delete(key);
-      resolve(jpeg);
-    }
+let active = 0;
+
+function flush() {
+  while (active < 3 && queue.size) {
+    const batch = [...queue].slice(0, thumbnailBatchSize);
+    for (const [key] of batch) queue.delete(key);
+    active++;
+    void fetchBatch(batch).finally(() => {
+      active--;
+      flush();
+    });
   }
+}
+
+async function fetchBatch(batch: [string, (jpeg?: string) => void][]) {
+  const query = new URLSearchParams(batch.map(([key]) => ["v", key]));
+  let images: Record<string, string> = {};
+  try {
+    const response = await fetch("/api/parts/thumbnails?" + query, { cache: "no-store", signal: AbortSignal.timeout(12_000) });
+    if (response.ok) images = (await response.json() as { data?: Record<string, string> }).data ?? {};
+  } catch {
+    // A temporary failure must not break inventory browsing. Retry on remount.
+  }
+  for (const [key, resolve] of batch) {
+    const jpeg = images[key];
+    if (jpeg) {
+      cache.set(key, jpeg);
+      if (cache.size > cacheLimit) cache.delete(cache.keys().next().value!);
+    }
+    pending.delete(key);
+    resolve(jpeg);
+  }
+}
+
+export function peekThumbnail(version: string) {
+  return cache.get(version);
 }
 
 export function forgetThumbnail(version: string) {
@@ -78,7 +91,7 @@ export function loadThumbnail(version: string) {
   const existing = pending.get(version);
   if (existing) return existing;
   const request = new Promise<string | undefined>(resolve => {
-    if (!queue.size) setTimeout(flush, 40);
+    if (!queue.size) setTimeout(flush, 16);
     queue.set(version, resolve);
   });
   pending.set(version, request);

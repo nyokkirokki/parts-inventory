@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { forgetThumbnail, loadThumbnail } from "../../lib/thumbnails";
+import { forgetThumbnail, loadThumbnail, peekThumbnail } from "../../lib/thumbnails";
 
 export function PartThumbnail({ version, size = 44, group }: { version?: string; size?: number; group?: string[] }) {
   return version ? <SavedThumbnail key={version} version={version} size={size} group={group} /> : null;
@@ -7,7 +7,7 @@ export function PartThumbnail({ version, size = 44, group }: { version?: string;
 
 function SavedThumbnail({ version, size, group }: { version: string; size: number; group?: string[] }) {
   const target = useRef<HTMLSpanElement>(null);
-  const [jpeg, setJpeg] = useState<string | null>();
+  const [jpeg, setJpeg] = useState<string | null | undefined>(() => peekThumbnail(version));
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let active = true;

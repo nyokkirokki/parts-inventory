@@ -115,7 +115,7 @@ export type PartSummary = {
   datasheetUrl?: string | null;
   memo?: string | null;
   lowStockThreshold: number;
-  searchText: string;
+  searchText?: string;
   archivedAt?: string | null;
   statusId?: number | null;
   status?: PartStatus | null;

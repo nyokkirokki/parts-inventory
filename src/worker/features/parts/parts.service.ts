@@ -44,11 +44,11 @@ export class PartsService {
     return this.partsRepository.getAnalytics(filters);
   }
 
-  async getDetail(id: number): Promise<PartDetail & { editRevision: number }> {
+  async getDetail(id: number, movementLimit?: number): Promise<PartDetail & { editRevision: number }> {
     const part = await this.partsRepository.getById(id);
     if (!part) throw new AppError("PART_NOT_FOUND", "Part not found.", 404);
     const [movements, alternatives] = await Promise.all([
-      this.partsRepository.listMovements(id),
+      this.partsRepository.listMovements(id, movementLimit),
       this.partsRepository.listAlternatives(id),
     ]);
     return { ...part, movements, alternatives };
@@ -134,13 +134,13 @@ export class PartsService {
   }
 
 
-  async changeStock(id: number, input: StockChangeInput): Promise<PartDetail> {
+  async changeStock(id: number, input: StockChangeInput, movementLimit?: number): Promise<PartDetail> {
     await this.partsRepository.changeStockAtomically(id, input);
-    return this.getDetail(id);
+    return this.getDetail(id, movementLimit);
   }
 
-  async listMovements(id: number) {
-    return this.partsRepository.listMovements(id);
+  async listMovements(id: number, limit?: number, before?: number) {
+    return this.partsRepository.listMovements(id, limit, before);
   }
 
   async listDistinctAttributeValues(key: string) {

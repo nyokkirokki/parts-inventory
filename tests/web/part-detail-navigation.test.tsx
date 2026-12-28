@@ -7,7 +7,7 @@ import type { PartDetail } from "../../src/shared/types";
 import { PartDetailPage } from "../../src/web/routes/PartDetailPage";
 import { apiClient } from "../../src/web/lib/api-client";
 
-vi.mock("../../src/web/lib/api-client", () => ({ apiClient: { getPart: vi.fn(), deletePart: vi.fn() } }));
+vi.mock("../../src/web/lib/api-client", () => ({ movementPageSize: 30, apiClient: { peekList: vi.fn(), getPart: vi.fn(), deletePart: vi.fn() } }));
 vi.mock("../../src/web/components/parts/StockAdjuster", () => ({ StockAdjuster: () => null }));
 vi.mock("../../src/web/components/parts/PartProjectsPanel", () => ({ PartProjectsPanel: () => null }));
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
@@ -46,4 +46,21 @@ it("shows the parent / child category path while keeping the child link", async 
   render(<AccessContext.Provider value="admin"><MemoryRouter initialEntries={["/parts/1"]}><Routes><Route path="/parts/:id" element={<PartDetailPage />} /></Routes></MemoryRouter></AccessContext.Provider>);
   const link = await screen.findByRole("link", { name: "IC / DCDCコンバータ" });
   expect(link.getAttribute("href")).toBe("/parts?categoryId=2");
+});
+
+it("previews a matching model instantly, waits for detail before enabling actions and restores filters", async () => {
+  let finish!: (result: PartDetail) => void;
+  vi.mocked(apiClient.peekList).mockReturnValueOnce({ items: [part(4)], total: 1, page: 1, pageSize: 50, overview: undefined });
+  vi.mocked(apiClient.getPart).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  render(<AccessContext.Provider value="admin">
+    <MemoryRouter initialEntries={[{ pathname: "/parts/4", state: { partsSearch: "q=Part&page=2" } }]}>
+      <Routes><Route path="/parts/:id" element={<PartDetailPage />} /></Routes>
+    </MemoryRouter>
+  </AccessContext.Provider>);
+  expect(screen.getByRole("heading", { name: "Part-4" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "削除" })).toBeNull();
+  finish({ ...part(4), modelNumber: "Updated" });
+  await screen.findByRole("heading", { name: "Updated" });
+  expect(screen.getByRole("link", { name: "一覧へ戻る" }).getAttribute("href")).toBe("/parts?q=Part&page=2");
+  expect(screen.getByRole("button", { name: "削除" })).toBeTruthy();
 });

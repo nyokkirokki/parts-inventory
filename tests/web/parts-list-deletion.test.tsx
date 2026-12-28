@@ -9,7 +9,7 @@ import { apiClient } from "../../src/web/lib/api-client";
 
 vi.mock("../../src/web/lib/api-client", () => ({
   apiClient: {
-    listParts: vi.fn(), listCategories: vi.fn(), listCategoryHeaders: vi.fn(),
+    peekList: vi.fn(), peekCategories: vi.fn(), listParts: vi.fn(), listCategories: vi.fn(), listCategoryHeaders: vi.fn(),
     listTags: vi.fn(), listStatuses: vi.fn(), getPartsStats: vi.fn(), deletePart: vi.fn(),
     permanentlyDeletePart: vi.fn(), restorePart: vi.fn(), bulkArchiveParts: vi.fn(), bulkUpdateParts: vi.fn(),
   },

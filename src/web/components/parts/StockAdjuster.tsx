@@ -1,10 +1,11 @@
+import type { PartDetail } from "@shared/types";
 import { useState } from "react";
 import { apiClient } from "../../lib/api-client";
 import { inputClass } from "../ui/Field";
 
 type StockAdjusterProps = {
   partId: number;
-  onChanged: () => void;
+  onChanged: (part: PartDetail) => void;
 };
 
 export function StockAdjuster({ partId, onChanged }: StockAdjusterProps) {
@@ -14,14 +15,20 @@ export function StockAdjuster({ partId, onChanged }: StockAdjusterProps) {
   const [memo, setMemo] = useState("");
   const [error, setError] = useState("");
 
+  const [saving, setSaving] = useState(false);
+
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    if (saving) return;
+    setSaving(true);
     setError("");
     try {
-      await apiClient.changeStock(partId, { type, quantity, reason, memo });
-      onChanged();
+      const updated = await apiClient.changeStock(partId, { type, quantity, reason, memo });
+      onChanged(updated);
     } catch (err) {
       setError(err instanceof Error ? err.message : "在庫変更に失敗しました。");
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -58,7 +65,7 @@ export function StockAdjuster({ partId, onChanged }: StockAdjusterProps) {
           onChange={(event) => setMemo(event.target.value)}
         />
       </div>
-      <button className="btn btn-primary">反映</button>
+      <button disabled={saving} className="btn btn-primary">反映</button>
     </form>
   );
 }
