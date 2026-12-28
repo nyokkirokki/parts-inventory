@@ -186,3 +186,18 @@ it("still submits newly typed free attribute names as keys", async () => {
     attributes:[expect.objectContaining({key:"実装形態",value:"SMD"})],
   })));
 });
+
+it("shows a rejected save and keeps the draft available for retry", async () => {
+  vi.mocked(apiClient.listCategoryAttributes).mockResolvedValue([]);
+  const submit = vi.fn().mockRejectedValueOnce(new Error("画像は全体で2,000枚までです。")).mockResolvedValueOnce(undefined);
+  render(<MemoryRouter><PartForm categories={categories} tags={[]} statuses={[]} initialPart={part} onSubmit={submit} /></MemoryRouter>);
+  const save = screen.getByRole("button", { name: "保存" });
+  await waitFor(() => expect(save).toBeEnabled());
+  fireEvent.change(screen.getByLabelText("型番"), { target: { value: "KEEP-ME" } });
+  fireEvent.click(save);
+  expect(await screen.findByRole("alert")).toHaveTextContent("2,000枚");
+  expect(screen.getByLabelText("型番")).toHaveValue("KEEP-ME");
+  fireEvent.click(save);
+  await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
+  expect(screen.queryByRole("alert")).toBeNull();
+});

@@ -156,3 +156,42 @@ it("refreshes definitions and headers on reopen while sharing simultaneous reads
   }
   expect(fetchMock).toHaveBeenCalledTimes(4);
 });
+
+it("bounds GET cache growth and retains frequently opened details", async () => {
+  fetchMock.mockResolvedValue(jsonResponse({ id: 1 }));
+  for (let id = 1; id <= 96; id++) await apiClient.getPart(id);
+  await apiClient.getPart(1);
+  await apiClient.getPart(97);
+  await apiClient.getPart(1);
+  expect(fetchMock).toHaveBeenCalledTimes(97);
+  await apiClient.getPart(2);
+  expect(fetchMock).toHaveBeenCalledTimes(98);
+});
+
+it("does not let a late GET replace the newer pending request after a stock update", async () => {
+  const old = deferred<Response>();
+  const fresh = deferred<Response>();
+  fetchMock.mockReturnValueOnce(old.promise).mockResolvedValueOnce(jsonResponse({ stockQuantity: 2 }))
+    .mockReturnValueOnce(fresh.promise);
+  const first = apiClient.getPart(42);
+  await apiClient.changeStock(42, { type: "in", quantity: 1 });
+  const second = apiClient.getPart(42);
+  old.resolve(jsonResponse({ stockQuantity: 1 }));
+  await first;
+  const third = apiClient.getPart(42);
+  fresh.resolve(jsonResponse({ stockQuantity: 2 }));
+  expect(await second).toEqual({ stockQuantity: 2 });
+  expect(await third).toEqual({ stockQuantity: 2 });
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+});
+
+it("releases failed reads for retry and keeps structured errors for both reads and writes", async () => {
+  const error = { code: "CONFLICT", message: "changed", details: { revision: 3 } };
+  const failure = () => new Response(JSON.stringify({ error }), { status: 409 });
+  fetchMock.mockResolvedValueOnce(failure()).mockResolvedValueOnce(failure()).mockResolvedValueOnce(jsonResponse({ id: 7 }));
+  const expected = { ...error, status: 409 };
+  await expect(apiClient.getPart(7)).rejects.toMatchObject(expected);
+  await expect(apiClient.restorePart(7)).rejects.toMatchObject(expected);
+  expect(fetchMock.mock.calls[1][1]).toMatchObject({ method: "POST", body: "{}" });
+  await expect(apiClient.getPart(7)).resolves.toEqual({ id: 7 });
+});

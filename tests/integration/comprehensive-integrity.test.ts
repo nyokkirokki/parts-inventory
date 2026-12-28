@@ -87,7 +87,7 @@ describe("data integrity and production-limit regressions", () => {
   it("rolls back project creation when its dependent inserts fail", async () => {
     const c = createTestClient();
     const original = c.db.batch.bind(c.db);
-    c.db.batch = async (...args: Parameters<typeof original>) => {
+    c.db.batch = async () => {
       throw new Error("injected batch failure");
     };
     const res = await post(c, "/api/projects", { name: "MUST-ROLLBACK", costs: [{ name: "labor", amount: 50 }] });

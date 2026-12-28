@@ -321,3 +321,83 @@ test("retired warehouse is absent from navigation and cannot load assets", async
     expect(response.status()).toBe(404);
   }
 });
+
+test("three photos survive crop, cancellation, cover deletion and reload", async ({ page, request }) => {
+  const model = uniq();
+  await page.goto("/parts/new");
+  await page.getByLabel("型番", { exact: true }).fill(model);
+  const images = await page.evaluate(() => ["red", "green", "blue"].map(color => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 640;
+    canvas.height = 320;
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = color;
+    context.fillRect(0, 0, 640, 320);
+    return canvas.toDataURL().split(",")[1];
+  }));
+  const files = images.map((value, i) => ({ name: i + ".png", mimeType: "image/png", buffer: Buffer.from(value, "base64") }));
+  const picker = page.getByLabel("写真を追加");
+  await picker.setInputFiles([...files, files[0]]);
+  await expect(page.getByRole("alert")).toContainText("あと3枚");
+  await picker.setInputFiles(files);
+  const save = page.getByRole("button", { name: "保存", exact: true });
+  await expect(save).toBeDisabled();
+  await page.getByRole("button", { name: "正方形に切り取る" }).click();
+  for (let i = 0; i < 3; i++) await page.getByRole("button", { name: "この写真を使う" }).click();
+  await expect(picker).toHaveCount(0);
+  const upload = page.waitForRequest(r => r.method() === "POST" && r.url().endsWith("/api/parts"));
+  await save.click();
+  const photos = (await upload).postDataJSON().photos as Record<string, string>;
+  expect(Object.keys(photos)).toEqual(["1", "2", "3"]);
+  for (const jpeg of Object.values(photos)) {
+    const bytes = Buffer.from(jpeg, "base64");
+    expect(bytes.length).toBeLessThanOrEqual(12288);
+    expect(bytes.readUInt16BE()).toBe(0xffd8);
+  }
+  await expect(page).toHaveURL(/\/parts\/\d+$/);
+  const id = Number(new URL(page.url()).pathname.split("/").at(-1));
+  const details = await partDetails(request, id);
+  const pictures = page.getByRole("img", { name: "部品の写真" });
+  await expect(pictures).toHaveCount(3);
+  await expect.poll(() => pictures.evaluateAll(nodes => nodes.map(n => (n as HTMLImageElement).naturalHeight))).toEqual([160, 80, 80]);
+  await page.getByRole("link", { name: "編集", exact: true }).click();
+  await page.getByRole("button", { name: "トリミング" }).nth(1).click();
+  await page.getByRole("button", { name: "キャンセル", exact: true }).click();
+  await page.getByRole("button", { name: "写真を外す" }).first().click();
+  await save.click();
+  await expect(page).toHaveURL(new RegExp("/parts/" + id + "$"));
+  await page.reload();
+  await expect(pictures).toHaveCount(2);
+  const updated = await partDetails(request, id);
+  expect(updated.thumbnailVersion).toBe(details.photoVersions[2]);
+  expect(updated.photoVersions[3]).toBe(details.photoVersions[3]);
+  await page.route("**/api/parts/thumbnails?*", route => route.abort(), { times: 1 });
+  await page.goto("/parts?q=" + model);
+  const row = page.locator("tr:visible, article:visible").filter({ hasText: model }).first();
+  await row.scrollIntoViewIfNeeded();
+  await row.getByRole("button", { name: "写真を再読み込み" }).click();
+  await expect(page).toHaveURL(/parts\?q=/);
+  await expect(row.getByRole("img")).toHaveCount(1);
+  await expect(row.getByRole("img")).toHaveAttribute("src", "data:image/jpeg;base64," + photos[2]);
+});
+
+test("editing refreshes cached stock and refuses to overwrite a later change", async ({ page, request }) => {
+  const item = await seedPart(request, uniq());
+  const path = "/parts/" + item.id;
+  const receive = async () => {
+    const response = await request.post("/api" + path + "/stock", { data: { type: "in", quantity: 1 } });
+    expect(response.ok()).toBeTruthy();
+  };
+  await page.goto(path);
+  const edit = page.getByRole("link", { name: "編集", exact: true });
+  await expect(edit).toBeVisible();
+  await receive();
+  await edit.click();
+  await expect(page.getByLabel("在庫数", { exact: true })).toHaveValue("11");
+  await receive();
+  await page.getByLabel("メモ", { exact: true }).fill("下書き");
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("編集中に部品が更新");
+  await expect(page.getByRole("textbox", { name: "メモ", exact: true })).toHaveValue("下書き");
+  expect((await partDetails(request, item.id)).stockQuantity).toBe(12);
+});

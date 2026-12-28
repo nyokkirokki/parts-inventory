@@ -1,17 +1,29 @@
-export function toggleSearchParamValue(params: URLSearchParams, key: string, value: string): URLSearchParams {
+// Filter changes always start on page one. Keep unrelated multi-value keys intact.
+export function updatePartsFilters(params: URLSearchParams, changes: Record<string, string | null | undefined>) {
   const next = new URLSearchParams(params);
+  next.delete("page");
+  for (const [key, value] of Object.entries(changes)) {
+    if (value) next.set(key, value);
+    else next.delete(key);
+  }
+  if ("categoryId" in changes) {
+    next.delete("attrs");
+    if (/^(?:mixed_)?attr_/.test(next.get("sort") ?? "")) {
+      next.delete("sort");
+      next.delete("direction");
+    }
+  }
+  return next;
+}
+
+export function toggleSearchParamValue(params: URLSearchParams, key: string, value: string): URLSearchParams {
+  const next = updatePartsFilters(params, {});
   const values = next.getAll(key);
   next.delete(key);
 
   const nextValues = values.includes(value) ? values.filter((currentValue) => currentValue !== value) : [...values, value];
   for (const nextValue of nextValues) next.append(key, nextValue);
 
-  return next;
-}
-
-export function clearSearchParamValues(params: URLSearchParams, key: string): URLSearchParams {
-  const next = new URLSearchParams(params);
-  next.delete(key);
   return next;
 }
 

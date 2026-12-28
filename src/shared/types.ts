@@ -94,6 +94,7 @@ export type StockMovement = {
 };
 
 export type PartSummary = {
+  thumbnailVersion?: string;
   id: number;
   categoryId: number;
   categoryName: string;
@@ -127,12 +128,20 @@ export type PartSummary = {
 
 export type PartAlternative = { text: string; linkedPartId?: number | null };
 
+export type PhotoSlot = 1 | 2 | 3;
+export type PhotoChanges = Partial<Record<PhotoSlot, string | null>>;
+
 export type PartDetail = PartSummary & {
+  editRevision?: number;
+  photoVersions?: Partial<Record<PhotoSlot, string>>;
   movements: StockMovement[];
   alternatives: PartAlternative[];
 };
 
 export type PartWriteInput = {
+  editRevision?: number;
+  thumbnail?: string | null;
+  photos?: PhotoChanges;
   categoryId: number;
   modelNumber: string;
   name: string;
@@ -155,25 +164,12 @@ export type PartWriteInput = {
   alternatives?: string[];
 };
 
-export type PartFilters = {
-  keyword?: string;
-  categoryId?: number;
-  categorySlug?: string;
-  tagIds?: number[];
-  statusId?: number;
-  caseNumber?: string;
-  manufacturer?: string;
-  footprint?: string;
-  locationId?: number;
-  archived?: "active" | "archived" | "all";
-  stockStatus?: "all" | "in_stock" | "out_of_stock" | "low_stock";
-  sort?: string;
-  direction?: "asc" | "desc";
-  page?: number;
-  pageSize?: number;
+// 統計・分析（ベータ）。現在のフィルタ条件全体に対するサーバ側集計。
+export type PartsOverview = {
+  stats: PartsAnalytics["totals"];
+  recent: Pick<PartSummary, "id" | "modelNumber" | "updatedAt">[];
 };
 
-// 統計・分析（ベータ）。現在のフィルタ条件全体に対するサーバ側集計。
 export type PartsAnalytics = {
   totals: { totalValue: number; totalStock: number; count: number; valuedCount: number };
   byCategory: { name: string; count: number; stock: number; value: number }[];

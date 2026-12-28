@@ -1,5 +1,5 @@
 import type { AccessRole } from "@shared/access";
-import type { AttributeDefinition, BugReport, Category, CategoryListHeader, Location, PartDetail, PartsAnalytics, PartStatus, PartSummary, PartWriteInput, ProjectDetail, ProjectSummary, ProjectWriteInput, Tag } from "@shared/types";
+import type { PartsOverview, AttributeDefinition, BugReport, Category, CategoryListHeader, PartDetail, PartsAnalytics, PartStatus, PartSummary, PartWriteInput, ProjectDetail, ProjectSummary, ProjectWriteInput, Tag } from "@shared/types";
 
 type ApiEnvelope<T> = { data: T };
 type ApiErrorBody = { error?: { code?: string; message?: string; issues?: unknown; details?: unknown } };
@@ -77,36 +77,28 @@ interface CacheEntry {
   staleUntil: number;
 }
 
+const MAX_CACHE_ENTRIES = 96;
 const cache = new Map<string, CacheEntry>();
-// 同一GETの同時実行を1本に束ねる（request coalescing）。valid=false は
-// 取得中に無効化されたことを示し、完了しても結果をキャッシュしない。
-interface InflightRecord {
-  promise: Promise<unknown>;
-  valid: boolean;
-}
-const inflight = new Map<string, InflightRecord>();
+// Only the promise currently registered for a key may populate its cache.
+const inflight = new Map<string, Promise<unknown>>();
 
 function setCacheEntry(key: string, data: unknown, ttl: number): void {
   const now = Date.now();
+  cache.delete(key);
+  if (cache.size >= MAX_CACHE_ENTRIES) cache.delete(cache.keys().next().value!);
   cache.set(key, { data, freshUntil: now + ttl, staleUntil: now + ttl + STALE_GRACE_MS });
 }
 
 function invalidateCache(prefix: string): void {
-  for (const key of cache.keys()) {
-    if (key.startsWith(prefix)) cache.delete(key);
-  }
-  // 進行中のGETは無効化フラグを立てて破棄。無効化をまたいだ古い結果は保存しない。
-  for (const [key, record] of inflight) {
-    if (key.startsWith(prefix)) {
-      record.valid = false;
-      inflight.delete(key);
+  for (const entries of [cache, inflight]) {
+    for (const key of entries.keys()) {
+      if (key.startsWith(prefix)) entries.delete(key);
     }
   }
 }
 
 export function invalidateAllCache(): void {
   cache.clear();
-  for (const record of inflight.values()) record.valid = false;
   inflight.clear();
 }
 
@@ -133,28 +125,25 @@ export class ApiError extends Error {
   }
 }
 
-// 実フェッチ＋キャッシュ保存。同一キーが進行中ならそのPromiseを共有する（coalescing）。
-function fetchAndCache<TBody>(key: string, path: string, init: RequestInit): Promise<TBody> {
+async function fetchJson<T>(path: string, init: RequestInit): Promise<T> {
+  const response = await fetch(path, init);
+  const body = await response.json().catch(() => null) as (T & ApiErrorBody) | null;
+  if (!response.ok) throw new ApiError(formatApiError(body), body?.error?.code, response.status, body?.error?.details);
+  return body as T;
+}
+
+function fetchAndCache<T>(key: string, path: string, init: RequestInit): Promise<T> {
   const existing = inflight.get(key);
-  if (existing) return existing.promise as Promise<TBody>;
+  if (existing) return existing as Promise<T>;
 
-  // promise は record 生成後に差し込む（非同期本体が record を参照するため）。
-  const record: InflightRecord = { valid: true, promise: Promise.resolve() };
-  record.promise = (async () => {
-    const response = await fetch(path, init);
-    const body = (await response.json().catch(() => null)) as (TBody & ApiErrorBody) | null;
-    if (!response.ok) throw new ApiError(formatApiError(body), body?.error?.code, response.status, body?.error?.details);
-    // 取得中に無効化されていなければ保存する。
-    if (record.valid) setCacheEntry(key, body, ttlFor(pathnameOf(path)));
-    return body as TBody;
-  })();
-
-  inflight.set(key, record);
-  void record.promise.then(
-    () => { if (inflight.get(key) === record) inflight.delete(key); },
-    () => { if (inflight.get(key) === record) inflight.delete(key); },
-  );
-  return record.promise as Promise<TBody>;
+  const pending = fetchJson<T>(path, init).then(body => {
+    if (inflight.get(key) === pending) setCacheEntry(key, body, ttlFor(pathnameOf(path)));
+    return body;
+  }).finally(() => {
+    if (inflight.get(key) === pending) inflight.delete(key);
+  });
+  inflight.set(key, pending);
+  return pending;
 }
 
 /**
@@ -170,26 +159,17 @@ async function requestBody<TBody>(path: string, init: RequestInit = {}): Promise
   const fetchInit = { ...init, headers };
 
   if (method !== "GET") {
-    const response = await fetch(path, fetchInit);
-    const body = (await response.json().catch(() => null)) as (TBody & ApiErrorBody) | null;
-    if (!response.ok) throw new ApiError(formatApiError(body), body?.error?.code, response.status, body?.error?.details);
-    // Mutation: invalidate the touched segment.
+    const body = await fetchJson<TBody>(path, fetchInit);
     const segment = path.replace(/^\/api\//, "").split(/[/?]/)[0];
     invalidateCache(`/api/${segment}`);
-    // Parts summaries embed category/tag/location names, so any related mutation
-    // (categories, tags, locations, import, …) can leave the parts list stale.
     if (segment !== "parts") invalidateCache("/api/parts");
-    // Project costs and titles embed part information.
-    if (segment === "parts") {
+    // Part edits and imports also affect project costs and category counts.
+    if (segment === "parts" || segment === "import") {
       invalidateCache("/api/projects");
       invalidateCache("/api/categories");
     }
-    if (segment === "import") {
-      invalidateCache("/api/categories");
-      invalidateCache("/api/tags");
-      invalidateCache("/api/projects");
-    }
-    return body as TBody;
+    if (segment === "import") invalidateCache("/api/tags");
+    return body;
   }
 
   const key = cacheKey(path);
@@ -201,7 +181,11 @@ async function requestBody<TBody>(path: string, init: RequestInit = {}): Promise
   const entry = cache.get(key);
   const now = Date.now();
 
-  if (entry && now < entry.freshUntil) return entry.data as TBody;
+  if (entry && now < entry.freshUntil) {
+    cache.delete(key);
+    cache.set(key, entry);
+    return entry.data as TBody;
+  }
 
   if (entry && now < entry.staleUntil) {
     // 古い値を即返しつつ、裏で再取得してキャッシュを更新する。
@@ -217,6 +201,10 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return body.data;
 }
 
+function write<T>(method: "POST" | "PUT", path: string, data: unknown) {
+  return request<T>(path, { method, body: JSON.stringify(data) });
+}
+
 export const apiClient = {
   async session(): Promise<{ role: AccessRole }> {
     const body = await requestBody<ApiEnvelope<{ role: AccessRole }>>("/api/session", {
@@ -229,51 +217,53 @@ export const apiClient = {
     return { role };
   },
   createBugReport(input: BugReportInput) {
-    return request<BugReport>("/api/bug-reports", { method: "POST", body: JSON.stringify(input) });
+    return write<BugReport>("POST", "/api/bug-reports", input);
   },
-  async listParts(search: URLSearchParams) {
+  async listParts(search: URLSearchParams): Promise<{
+    items: PartSummary[]; total: number; page: number; pageSize: number; overview?: PartsOverview;
+  }> {
     const url = `/api/parts?${search.toString()}`;
-    const body = await requestBody<{ data: PartSummary[]; total: number; page: number; pageSize: number }>(url);
-    return { items: body.data, total: body.total, page: body.page, pageSize: body.pageSize };
+    const body = await requestBody<{ data: PartSummary[]; total: number; page: number; pageSize: number; overview?: PartsOverview }>(url);
+    return { items: body.data, total: body.total, page: body.page, pageSize: body.pageSize, overview: body.overview };
   },
   listAttributeValues(key: string) {
     return request<{ value: string; unit: string | null; count: number }[]>(`/api/parts/attribute-values?key=${encodeURIComponent(key)}`);
   },
-  getPart(id: number) {
-    return request<PartDetail>(`/api/parts/${id}`);
+  getPart(id: number, refresh = false) {
+    return request<PartDetail>(`/api/parts/${id}`, refresh ? { cache: "no-store" } : {});
   },
   createPart(input: PartWriteInput) {
-    return request<PartDetail>("/api/parts", { method: "POST", body: JSON.stringify(input) });
+    return write<PartDetail>("POST", "/api/parts", input);
   },
   updatePart(id: number, input: PartWriteInput) {
-    return request<PartDetail>(`/api/parts/${id}`, { method: "PUT", body: JSON.stringify(input) });
+    return write<PartDetail>("PUT", `/api/parts/${id}`, input);
   },
   deletePart(id: number) {
     return request<{ ok: true }>(`/api/parts/${id}`, { method: "DELETE" });
   },
   bulkArchiveParts(ids: number[]) {
-    return request<{ ok: true }>("/api/parts/bulk/archive", { method: "POST", body: JSON.stringify({ ids }) });
+    return write<{ ok: true }>("POST", "/api/parts/bulk/archive", { ids });
   },
   bulkUpdateParts(ids: number[], data: BulkUpdatePartsInput) {
-    return request<{ ok: true }>("/api/parts/bulk/update", { method: "POST", body: JSON.stringify({ ids, data }) });
+    return write<{ ok: true }>("POST", "/api/parts/bulk/update", { ids, data });
   },
   restorePart(id: number) {
-    return request<{ ok: true }>(`/api/parts/${id}/restore`, { method: "POST", body: "{}" });
+    return write<{ ok: true }>("POST", `/api/parts/${id}/restore`, {});
   },
   permanentlyDeletePart(id: number) {
     return request<{ ok: true }>(`/api/parts/${id}/permanent`, { method: "DELETE" });
   },
   changeStock(id: number, input: { type: "in" | "out" | "set" | "adjustment" | "use" | "dispose"; quantity: number; reason?: string; memo?: string }) {
-    return request<PartDetail>(`/api/parts/${id}/stock`, { method: "POST", body: JSON.stringify(input) });
+    return write<PartDetail>("POST", `/api/parts/${id}/stock`, input);
   },
   listCategories() {
     return request<Category[]>("/api/categories");
   },
   createCategory(input: { name: string; slug?: string; parentId?: number | null }) {
-    return request<Category>("/api/categories", { method: "POST", body: JSON.stringify(input) });
+    return write<Category>("POST", "/api/categories", input);
   },
   updateCategory(id: number, input: { name: string; slug?: string; parentId?: number | null }) {
-    return request<Category>(`/api/categories/${id}`, { method: "PUT", body: JSON.stringify(input) });
+    return write<Category>("PUT", `/api/categories/${id}`, input);
   },
   deleteCategory(id: number, options?: { force?: boolean }) {
     const query = options?.force ? "?force=true" : "";
@@ -286,25 +276,16 @@ export const apiClient = {
     return request<AttributeDefinition[]>(`/api/categories/${id}/attributes`, refresh ? {cache:"no-store"} : {});
   },
   updateCategoryAttributes(id: number, input: Partial<AttributeDefinition>[]) {
-    return request<{ ok: true }>(`/api/categories/${id}/attributes`, { method: "PUT", body: JSON.stringify(input) });
+    return write<{ ok: true }>("PUT", `/api/categories/${id}/attributes`, input);
   },
   listCategoryHeaders(id: number) {
     return request<CategoryListHeader[]>(`/api/categories/${id}/headers`, {cache:"no-store"});
   },
   updateCategoryHeaders(id: number, input: Partial<CategoryListHeader>[]) {
-    return request<{ ok: true }>(`/api/categories/${id}/headers`, { method: "PUT", body: JSON.stringify(input) });
+    return write<{ ok: true }>("PUT", `/api/categories/${id}/headers`, input);
   },
   updateCategoryConfiguration(id: number, input: { deleteAttributeIds?: number[]; attributes: Partial<AttributeDefinition>[]; headers: (Omit<Partial<CategoryListHeader>, "attributeDefinitionId"> & { attributeIndex?: number })[] }) {
-    return request<{ ok: true }>(`/api/categories/${id}/configuration`, { method: "PUT", body: JSON.stringify(input) });
-  },
-  listLocations() {
-    return request<Location[]>("/api/locations");
-  },
-  createLocation(input: { name: string; code: string; description?: string | null }) {
-    return request<Location>("/api/locations", { method: "POST", body: JSON.stringify(input) });
-  },
-  updateLocation(id: number, input: { name: string; code: string; description?: string | null }) {
-    return request<Location>(`/api/locations/${id}`, { method: "PUT", body: JSON.stringify(input) });
+    return write<{ ok: true }>("PUT", `/api/categories/${id}/configuration`, input);
   },
   deleteLocation(id: number) {
     return request<{ ok: true }>(`/api/locations/${id}`, { method: "DELETE" });
@@ -313,10 +294,10 @@ export const apiClient = {
     return request<Tag[]>("/api/tags");
   },
   createTag(input: { name: string; slug?: string }) {
-    return request<Tag>("/api/tags", { method: "POST", body: JSON.stringify(input) });
+    return write<Tag>("POST", "/api/tags", input);
   },
   updateTag(id: number, input: { name: string; slug?: string }) {
-    return request<Tag>(`/api/tags/${id}`, { method: "PUT", body: JSON.stringify(input) });
+    return write<Tag>("PUT", `/api/tags/${id}`, input);
   },
   deleteTag(id: number) {
     return request<{ ok: true }>(`/api/tags/${id}`, { method: "DELETE" });
@@ -328,13 +309,13 @@ export const apiClient = {
     return request<ProjectDetail>(`/api/projects/${id}`);
   },
   createProject(input: ProjectWriteInput) {
-    return request<ProjectDetail>("/api/projects", { method: "POST", body: JSON.stringify(input) });
+    return write<ProjectDetail>("POST", "/api/projects", input);
   },
   updateProject(id: number, input: ProjectWriteInput) {
-    return request<ProjectDetail>(`/api/projects/${id}`, { method: "PUT", body: JSON.stringify(input) });
+    return write<ProjectDetail>("PUT", `/api/projects/${id}`, input);
   },
   addPartToProject(id: number, input: { partId: number; quantityRequired: number; memo?: string | null }) {
-    return request<ProjectDetail>(`/api/projects/${id}/parts`, { method: "POST", body: JSON.stringify(input) });
+    return write<ProjectDetail>("POST", `/api/projects/${id}/parts`, input);
   },
   deleteProject(id: number) {
     return request<{ ok: true }>(`/api/projects/${id}`, { method: "DELETE" });
@@ -343,31 +324,27 @@ export const apiClient = {
     return request<PartStatus[]>("/api/statuses");
   },
   createStatus(input: { name: string; slug?: string; color?: string; sortOrder?: number }) {
-    return request<PartStatus>("/api/statuses", { method: "POST", body: JSON.stringify(input) });
+    return write<PartStatus>("POST", "/api/statuses", input);
   },
   updateStatus(id: number, input: { name: string; slug?: string; color?: string; sortOrder?: number }) {
-    return request<PartStatus>(`/api/statuses/${id}`, { method: "PUT", body: JSON.stringify(input) });
+    return write<PartStatus>("PUT", `/api/statuses/${id}`, input);
   },
   deleteStatus(id: number) {
     return request<{ ok: true }>(`/api/statuses/${id}`, { method: "DELETE" });
   },
   importParts(rows: unknown[], mode: "skip" | "update" = "skip") {
-    return request<{ batchId: number | null; created: number; updated: number; skipped: number; failed: number; errors: { row: number; error: string }[] }>(
-      "/api/import/parts",
-      { method: "POST", body: JSON.stringify({ rows, mode }) },
+    return write<{ batchId: number | null; created: number; updated: number; skipped: number; failed: number; errors: { row: number; error: string }[] }>(
+      "POST", "/api/import/parts", { rows, mode },
     );
   },
   listImportBatches() {
     return request<ImportBatchSummary[]>("/api/import/batches");
   },
   revertImportBatch(id: number) {
-    return request<{ deleted: number; restored: number; failed: number }>(`/api/import/batches/${id}/revert`, { method: "POST", body: "{}" });
+    return write<{ deleted: number; restored: number; failed: number }>("POST", `/api/import/batches/${id}/revert`, {});
   },
   getPartsStats(search: URLSearchParams) {
-    const filters = aggregateSearchParams(search);
-    return request<{ totalValue: number; totalStock: number; count: number; valuedCount: number }>(
-      `/api/parts/stats?${filters.toString()}`,
-    );
+    return request<PartsAnalytics["totals"]>(`/api/parts/stats?${aggregateSearchParams(search)}`);
   },
   getPartsAnalytics(search: URLSearchParams) {
     return request<PartsAnalytics>(`/api/parts/analytics?${aggregateSearchParams(search).toString()}`);

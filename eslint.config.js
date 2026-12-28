@@ -7,7 +7,7 @@ import globals from "globals";
 
 export default tseslint.config(
   {
-    ignores: ["dist/**", "node_modules/**", ".wrangler/**", "coverage/**", "*.config.js"],
+    ignores: ["dist/**", "node_modules/**", ".wrangler/**", "coverage/**", "e2e/playwright-report/**", "e2e/test-results/**", "*.config.js"],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,

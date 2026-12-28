@@ -4,6 +4,7 @@
 
 ## Documents
 
+- [部品写真の使い方](docs/part-thumbnails.md)
 - [仕様概要](docs/specification.md)
 - [アーキテクチャ](docs/architecture.md)
 - [API仕様](docs/api.md)
@@ -23,7 +24,7 @@
 ## Prerequisites
 
 - Node.js 24以上（SQLite統合テストの実行要件）
-- pnpm@10（このリポジトリは `package.json` の `packageManager` で `pnpm@10.0.0` をピン留め）
+- pnpm 10（バージョンは `package.json` の `packageManager` を参照）
 - Cloudflare アカウント（D1作成・デプロイ用。下記「D1 Database」参照）
 
 ## Local Setup

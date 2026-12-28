@@ -1,3 +1,4 @@
+import { thumbnailBatchSize } from "@shared/thumbnail";
 import { Hono } from "hono";
 import { z } from "zod";
 import { getDb } from "../../db/client";
@@ -80,6 +81,10 @@ function getFilters(url: string): PartListFilters {
 partsRoutes.get("/", async (c) => {
   const service = createService(getDb(c.env));
   const filters = getFilters(c.req.url);
+  if (c.req.query("overview") === "1") {
+    const { items, total, overview } = await service.listWithOverview(filters);
+    return c.json({ data: items, total, overview, page: filters.page, pageSize: filters.pageSize });
+  }
   const result = await service.list(filters);
   return c.json({ data: result.items, total: result.total, page: filters.page ?? 1, pageSize: filters.pageSize ?? 50 });
 });
@@ -101,6 +106,14 @@ partsRoutes.get("/attribute-values", async (c) => {
   if (!key) return c.json({ data: [] });
   const service = createService(getDb(c.env));
   return c.json({ data: await service.listDistinctAttributeValues(key) });
+});
+
+partsRoutes.get("/thumbnails", async (c) => {
+  const keys = z.array(z.string().uuid()).min(1).max(thumbnailBatchSize).parse(c.req.queries("v"));
+  const rows = await getDb(c.env).prepare(
+    "SELECT version, jpeg FROM part_thumbnails WHERE version IN (" + keys.map(() => "?").join(",") + ")",
+  ).bind(...keys).all<{ version: string; jpeg: string }>();
+  return c.json({ data: Object.fromEntries(rows.results.map(row => [row.version, row.jpeg])) });
 });
 
 partsRoutes.get("/:id", async (c) => {

@@ -1,3 +1,4 @@
+import { validThumbnail } from "../../../shared/thumbnail";
 import { z } from "zod";
 
 const urlInputSchema = z.preprocess((value) => {
@@ -16,7 +17,11 @@ export const partAttributeInputSchema = z.object({
   normalizedValue: z.string().trim().optional().nullable(),
 });
 
+const photo = z.string().refine(validThumbnail).nullable().optional();
 export const partWriteSchema = z.object({
+  editRevision: z.number().int().nonnegative().optional(),
+  thumbnail: photo,
+  photos: z.strictObject({ 1: photo, 2: photo, 3: photo }).optional(),
   categoryId: z.coerce.number().int().positive(),
   modelNumber: z.string().trim().min(1),
   name: z.string().trim().min(1),
@@ -38,6 +43,9 @@ export const partWriteSchema = z.object({
   tagNames: z.array(z.string().trim().min(1)).max(100).default([]),
   alternatives: z.array(z.string().trim().min(1)).max(100).default([]),
 }).superRefine((input, ctx) => {
+  if (input.thumbnail !== undefined && input.photos !== undefined) {
+    ctx.addIssue({ code: "custom", path: ["photos"], message: "Use either photos or thumbnail." });
+  }
   const seen = new Set<string>();
   for (const [index, attribute] of input.attributes.entries()) {
     if (seen.has(attribute.key)) {
@@ -85,5 +93,3 @@ export const bulkUpdateSchema = z.object({
 
 export type PartWriteInput = z.infer<typeof partWriteSchema>;
 export type StockChangeInput = z.infer<typeof stockChangeSchema>;
-export type BulkDeleteInput = z.infer<typeof bulkDeleteSchema>;
-export type BulkUpdateInput = z.infer<typeof bulkUpdateSchema>;

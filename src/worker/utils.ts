@@ -194,6 +194,7 @@ export function mapMovement(row: DbStockMovementRow): StockMovement {
 export function mapPart(row: DbPartRow, attributes: PartAttribute[], tags: Tag[], attributeValues: PartAttributeValue[] = []): PartSummary {
   return {
     id: row.id,
+    thumbnailVersion: row.thumbnail_version ?? undefined,
     categoryId: row.category_id,
     categoryName: row.category_name,
     categoryParentName: row.category_parent_name ?? null,

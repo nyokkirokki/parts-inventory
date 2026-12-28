@@ -1,5 +1,5 @@
 import { baseUnitSql, engineeringSql } from "./engineering-sql";
-import type { PartListFilters } from "./parts.repository";
+import type { PartListFilters } from "./parts.filters";
 import { SPEC_IDENTITIES } from "@shared/specification-identity";
 
 // Expressions are generated only from constant vocabulary and fixed column

@@ -1,38 +1,18 @@
-import type { PartAlternative, PartAttribute, PartAttributeValue, PartsAnalytics, PartSummary, StockMovement, Tag } from "@shared/types";
+import type { PartDetail, PartAlternative, PartAttribute, PartSummary, StockMovement } from "@shared/types";
+import { quantity } from "@shared/engineering";
+import type { DbPartRow, DbStockMovementRow } from "../../types";
+import { mapMovement, toSearchText } from "../../utils";
 import { AppError } from "../../middleware/error-handler";
-import type { DbPartAttributeRow, DbPartAttributeValueRow, DbPartRow, DbStockMovementRow, DbTagRow } from "../../types";
-import { mapAttribute, mapMovement, mapPart, mapPartAttributeValue, mapTag, toSearchText } from "../../utils";
 import type { PartWriteInput, StockChangeInput } from "./parts.schemas";
-import { engineeringValue, quantity } from "@shared/engineering";
-import { engineeringSql } from "./engineering-sql";
-import { specificationSort } from "./specification-sort";
+import type { D1BindValue, PartListFilters } from "./parts.filters";
+import { getAnalytics, getStats } from "./parts.analytics";
+import { hydrateParts, list, listAll, listWithOverview } from "./parts.list";
 
-export type PartListFilters = {
-  keyword?: string;
-  categoryId?: number;
-  categorySlug?: string;
-  tagIds?: number[];
-  caseNumber?: string;
-  manufacturer?: string;
-  footprint?: string;
-  locationId?: number;
-  statusId?: number;
-  archived?: "active" | "archived" | "all";
-  stockStatus?: "all" | "in_stock" | "out_of_stock" | "low_stock";
-  sort?: string;
-  direction?: "asc" | "desc";
-  page?: number;
-  pageSize?: number;
-  attrs?: string;
-};
+export type { PartListFilters } from "./parts.filters";
 
 type PartRecordInput = PartWriteInput & {
   searchText: string;
 };
-
-type D1BindValue = string | number | null;
-type AttributeFilterOperator = "eq" | "contains" | "gte" | "gt" | "lte" | "lt";
-type AttributeFilterValue = string | number | { op?: unknown; val?: unknown };
 
 type StockMovementInput = {
   movementType: StockMovement["movementType"];
@@ -43,258 +23,38 @@ type StockMovementInput = {
   memo?: string | null;
 };
 
-const numericAttributeOperators = {
-  gte: ">=",
-  gt: ">",
-  lte: "<=",
-  lt: "<",
-} satisfies Record<Exclude<AttributeFilterOperator, "eq" | "contains">, string>;
-
-function parseAttributeFilters(raw: string): Record<string, AttributeFilterValue> | null {
-  const parsed = JSON.parse(raw) as unknown;
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
-  return parsed as Record<string, AttributeFilterValue>;
-}
-
-function normalizeAttributeFilter(raw: AttributeFilterValue): { op: AttributeFilterOperator; val: string } {
-  if (raw && typeof raw === "object" && "op" in raw) {
-    const op = typeof raw.op === "string" ? raw.op : "eq";
-    const val = raw.val === undefined || raw.val === null ? "" : String(raw.val);
-    if (op === "contains" || op === "gte" || op === "gt" || op === "lte" || op === "lt") return { op, val };
-    return { op: "eq", val };
-  }
-  return { op: "eq", val: String(raw) };
+// Shared column order for INSERT and UPDATE, before their operation-specific parameters.
+function partValues(input: PartRecordInput): D1BindValue[] {
+  return [
+    input.categoryId, input.modelNumber, input.name, input.description ?? null,
+    input.manufacturer ?? null, input.footprint ?? null, input.stockQuantity, input.price ?? null,
+    input.locationId ?? null, input.caseNumber ?? null, input.purchaseUrl || null,
+    input.datasheetUrl || null, input.memo ?? null, input.lowStockThreshold, input.searchText,
+    input.statusId ?? null,
+  ];
 }
 
 export class PartsRepository {
   constructor(private readonly db: D1Database) {}
 
-  private buildWhereClause(filters: PartListFilters): { where: string; params: D1BindValue[] } {
-    const params: D1BindValue[] = [];
-    const conditions = ["1 = 1"];
-
-    if (filters.keyword) {
-      conditions.push(
-        `(p.search_text LIKE ? OR l.name LIKE ?
-          OR (COALESCE(parent.name || ' / ', '') || c.name) LIKE ?
-          OR EXISTS (SELECT 1 FROM part_attributes pa WHERE pa.part_id = p.id AND (pa.key LIKE ? OR pa.label LIKE ? OR pa.value LIKE ? OR pa.unit LIKE ?))
-          OR EXISTS (SELECT 1 FROM part_attribute_values pav JOIN attribute_definitions ad ON ad.id = pav.attribute_definition_id WHERE pav.part_id = p.id AND (ad.key LIKE ? OR ad.label LIKE ? OR pav.value_text LIKE ? OR pav.display_value LIKE ?))
-        )`,
-      );
-      const keyword = `%${filters.keyword.toLowerCase()}%`;
-      params.push(...Array<string>(11).fill(keyword));
-    }
-
-    if (filters.categoryId) {
-      conditions.push("p.category_id IN (SELECT ? UNION ALL SELECT id FROM categories WHERE parent_id = ?)");
-      params.push(filters.categoryId, filters.categoryId);
-    }
-    if (filters.categorySlug) {
-      conditions.push("(c.slug = ? OR c.parent_id IN (SELECT id FROM categories WHERE slug = ?))");
-      params.push(filters.categorySlug, filters.categorySlug);
-    }
-    if (filters.caseNumber) {
-      conditions.push("p.case_number = ?");
-      params.push(filters.caseNumber);
-    }
-    if (filters.manufacturer) {
-      conditions.push("p.manufacturer = ?");
-      params.push(filters.manufacturer);
-    }
-    if (filters.footprint) {
-      conditions.push("p.footprint = ?");
-      params.push(filters.footprint);
-    }
-    if (filters.locationId) {
-      conditions.push("p.location_id = ?");
-      params.push(filters.locationId);
-    }
-    if (filters.statusId) {
-      conditions.push("p.status_id = ?");
-      params.push(filters.statusId);
-    }
-    if (filters.archived === "archived") conditions.push("p.archived_at IS NOT NULL");
-    else if (filters.archived !== "all") conditions.push("p.archived_at IS NULL");
-
-    if (filters.stockStatus === "in_stock") conditions.push("p.stock_quantity > 0");
-    if (filters.stockStatus === "out_of_stock") conditions.push("p.stock_quantity = 0");
-    if (filters.stockStatus === "low_stock") {
-      conditions.push("p.stock_quantity <= p.low_stock_threshold AND p.low_stock_threshold > 0");
-    }
-
-    for (const tagId of filters.tagIds ?? []) {
-      conditions.push("EXISTS (SELECT 1 FROM part_tags pt WHERE pt.part_id = p.id AND pt.tag_id = ?)");
-      params.push(tagId);
-    }
-
-    if (filters.attrs) {
-      try {
-        const attrs = parseAttributeFilters(filters.attrs);
-        if (!attrs) return { where: conditions.join(" AND "), params };
-        for (const [key, raw] of Object.entries(attrs)) {
-          const { op, val } = normalizeAttributeFilter(raw);
-          const spec = quantity(key);
-          if (spec) {
-            const threshold = engineeringValue(key, val);
-            // Prefer the exact key over a legacy alias. For the same key the
-            // typed value wins, just as in the edit form and list column.
-            // LIKE folds ASCII case, which conflates mega and milli. Include
-            // the unit so 1 + mΩ matches the same literal as 1m + Ω.
-            const comparison = op === "contains" ? "instr(raw || coalesce(unit,''), ?) > 0" :
-              threshold !== null ? engineeringSql + (op === "eq" ? "=" : numericAttributeOperators[op]) + " ?" :
-              op === "eq" ? "raw = ?" : "0";
-            conditions.push(`EXISTS (
-              SELECT 1 FROM (
-                SELECT *, ? AS base_unit FROM (
-                  SELECT ad.key AS attr_key, coalesce(nullif(trim(pav.value_text),''),cast(pav.value_number AS TEXT),pav.display_value) AS raw,
-                    pav.unit AS unit, 0 AS priority
-                  FROM part_attribute_values pav JOIN attribute_definitions ad ON ad.id=pav.attribute_definition_id
-                  WHERE pav.part_id=p.id AND ad.category_id=p.category_id
-                  UNION ALL
-                  SELECT pa.key, trim(pa.value), pa.unit, 1 FROM part_attributes pa WHERE pa.part_id=p.id
-                ) WHERE lower(trim(attr_key)) IN (${spec.keys.map(() => "?").join(",")}) AND nullif(raw,'') IS NOT NULL
-                ORDER BY (attr_key=?) DESC, priority LIMIT 1
-              ) WHERE ${comparison}
-            )`);
-            params.push(spec.base, ...spec.keys, key);
-            if (comparison !== "0") params.push(op === "contains" ? val : threshold ?? val);
-            continue;
-          }
-          const numVal = Number(val);
-          const isNumeric = val.trim() !== "" && Number.isFinite(numVal);
-
-          const condition = op === "contains" ? "v.raw LIKE ?" :
-            isNumeric && op in numericAttributeOperators ? "v.numeric " + numericAttributeOperators[op as keyof typeof numericAttributeOperators] + " ?" :
-            "(v.raw = ? OR v.numeric = ?)";
-          conditions.push(`EXISTS (
-            SELECT 1 FROM (
-              SELECT ad.key, pav.value_text AS raw, pav.value_number AS numeric
-              FROM part_attribute_values pav JOIN attribute_definitions ad ON ad.id=pav.attribute_definition_id
-              WHERE pav.part_id=p.id AND ad.category_id=p.category_id
-              UNION ALL
-              SELECT pa.key, pa.value, CASE WHEN json_valid(trim(pa.value)) THEN
-                CASE WHEN json_type(trim(pa.value)) IN ('integer','real') THEN CAST(pa.value AS REAL) END END
-              FROM part_attributes pa WHERE pa.part_id=p.id AND NOT EXISTS (
-                SELECT 1 FROM part_attribute_values pv JOIN attribute_definitions ad ON ad.id=pv.attribute_definition_id
-                WHERE pv.part_id=p.id AND ad.category_id=p.category_id AND ad.key=pa.key
-              )
-            ) v WHERE v.key=? AND ${condition}
-          )`);
-          params.push(key);
-          if (op === "contains") params.push("%" + val + "%");
-          else if (isNumeric && op in numericAttributeOperators) params.push(numVal);
-          else params.push(String(val), isNumeric ? numVal : null);
-        }
-      } catch {
-        // Ignore invalid JSON
-      }
-    }
-
-    return { where: conditions.join(" AND "), params };
+  list(filters: PartListFilters) {
+    return list(this.db, filters);
   }
 
-  // list() と listAll() で共通の ORDER BY 句を組み立てる。
-  // filters.sort 指定時はその列、未指定時はデフォルトのステータスグルーピング順。
-  private buildOrderBy(filters: PartListFilters): string {
-    // 列ごとのSQL式（複数式の列は安定したソートのため順に適用）。direction は各式に付与する。
-    const sortColumns: Record<string, string[]> = {
-      modelNumber: ["p.model_number COLLATE NOCASE"],
-      manufacturer: ["p.manufacturer COLLATE NOCASE"],
-      categoryName: ["(COALESCE(parent.name || ' / ', '') || c.name) COLLATE NOCASE"],
-      status: ["(s.id IS NULL)", "s.sort_order", "s.name COLLATE NOCASE"],
-      stockQuantity: ["p.stock_quantity"],
-      location: ["l.name COLLATE NOCASE", "p.case_number COLLATE NOCASE"],
-      price: ["p.price"],
-      footprint: ["p.footprint COLLATE NOCASE"],
-      lowStockThreshold: ["p.low_stock_threshold"],
-      createdAt: ["p.created_at"],
-      updatedAt: ["p.updated_at"],
-      // 後方互換
-      name: ["p.name COLLATE NOCASE"],
-      category: ["c.name COLLATE NOCASE"],
-    };
-    const direction = filters.direction === "asc" ? "ASC" : "DESC";
-    // Default list order groups by status display order, then sorts parts by name within each status.
-    // Parts without a status are grouped at the end. Explicit sort still uses the selected column(s).
-    return filters.sort
-      ? `${(Object.hasOwn(sortColumns, filters.sort) ? sortColumns[filters.sort] : ["p.updated_at"]).map((c) => `${c} ${direction}`).join(", ")}, p.id DESC`
-      : `(s.id IS NULL), s.sort_order ASC, s.name COLLATE NOCASE ASC, p.name COLLATE NOCASE ASC, p.model_number COLLATE NOCASE ASC, p.id DESC`;
+  listWithOverview(filters: PartListFilters) {
+    return listWithOverview(this.db, filters);
   }
 
-  // Count/stats do not project display fields. Only keyword search references
-  // the optional parent/location joins; retain the inner category join to
-  // preserve the same row set as the list even if legacy data has orphan rows.
-  private aggregateJoins(filters: PartListFilters): string {
-    return `JOIN categories c ON c.id = p.category_id${filters.keyword ? `
-         LEFT JOIN categories parent ON parent.id = c.parent_id
-         LEFT JOIN locations l ON l.id = p.location_id` : ""}`;
+  listAll(filters: PartListFilters) {
+    return listAll(this.db, filters);
   }
 
-  async list(filters: PartListFilters): Promise<{ items: PartSummary[]; total: number }> {
-    const { where, params } = this.buildWhereClause(filters);
-
-    const countRow = await this.db
-      .prepare(
-        `SELECT COUNT(*) AS cnt
-         FROM parts p
-         ${this.aggregateJoins(filters)}
-         WHERE ${where}`,
-      )
-      .bind(...params)
-      .first<{ cnt: number }>();
-    const total = countRow?.cnt ?? 0;
-
-    const spec = specificationSort(filters);
-    const orderBy = spec?.order ?? this.buildOrderBy(filters);
-    const pageSize = Math.min(Math.max(filters.pageSize ?? 50, 1), 200);
-    const page = Math.max(filters.page ?? 1, 1);
-
-    const pageParams = [...(spec?.params ?? []), ...params, pageSize, (page - 1) * pageSize];
-    const { results } = await this.db
-      .prepare(
-        `${spec?.prefix ?? ""}SELECT p.*, c.name AS category_name, parent.name AS category_parent_name, c.slug AS category_slug, l.name AS location_name, l.code AS location_code,
-                s.name AS status_name, s.slug AS status_slug, s.color AS status_color
-         FROM parts p
-         JOIN categories c ON c.id = p.category_id
-         LEFT JOIN categories parent ON parent.id = c.parent_id
-         LEFT JOIN locations l ON l.id = p.location_id
-         LEFT JOIN part_statuses s ON s.id = p.status_id
-         ${spec?.join ?? ""}
-         WHERE ${where}
-         ORDER BY ${orderBy}
-         LIMIT ? OFFSET ?`,
-      )
-      .bind(...pageParams)
-      .all<DbPartRow>();
-
-    const items = await this.hydrateParts(results);
-    return { items, total };
+  getStats(filters: PartListFilters) {
+    return getStats(this.db, filters);
   }
 
-  // フィルタに一致する全部品をページングなしで取得する（エクスポート用）。
-  // list() と同じ WHERE・JOIN・ORDER BY を使うが LIMIT/OFFSET は付けない。
-  async listAll(filters: PartListFilters): Promise<PartSummary[]> {
-    const { where, params } = this.buildWhereClause(filters);
-    const spec = specificationSort(filters);
-    const orderBy = spec?.order ?? this.buildOrderBy(filters);
-
-    const { results } = await this.db
-      .prepare(
-        `${spec?.prefix ?? ""}SELECT p.*, c.name AS category_name, parent.name AS category_parent_name, c.slug AS category_slug, l.name AS location_name, l.code AS location_code,
-                s.name AS status_name, s.slug AS status_slug, s.color AS status_color
-         FROM parts p
-         JOIN categories c ON c.id = p.category_id
-         LEFT JOIN categories parent ON parent.id = c.parent_id
-         LEFT JOIN locations l ON l.id = p.location_id
-         LEFT JOIN part_statuses s ON s.id = p.status_id
-         ${spec?.join ?? ""}
-         WHERE ${where}
-         ORDER BY ${orderBy}`,
-      )
-      .bind(...(spec?.params ?? []), ...params)
-      .all<DbPartRow>();
-
-    return this.hydrateParts(results);
+  getAnalytics(filters: PartListFilters) {
+    return getAnalytics(this.db, filters);
   }
 
   async findByModelNumberAndCategory(categoryId: number, modelNumber: string): Promise<{ id: number; stockQuantity: number } | null> {
@@ -305,152 +65,12 @@ export class PartsRepository {
     return row ? { id: row.id, stockQuantity: row.stock_quantity } : null;
   }
 
-  async getStats(filters: PartListFilters): Promise<{ totalValue: number; totalStock: number; count: number; valuedCount: number }> {
-    const { where, params } = this.buildWhereClause(filters);
+  async getById(id: number): Promise<(PartSummary & Pick<PartDetail, "photoVersions" | "editRevision">) | null> {
     const row = await this.db
       .prepare(
-        `SELECT
-           COALESCE(SUM(CASE WHEN p.price IS NOT NULL THEN p.price * p.stock_quantity ELSE 0 END), 0) AS total_value,
-           COALESCE(SUM(p.stock_quantity), 0) AS total_stock,
-           COUNT(*) AS cnt,
-           COALESCE(SUM(CASE WHEN p.price IS NOT NULL THEN 1 ELSE 0 END), 0) AS valued_count
-         FROM parts p
-         ${this.aggregateJoins(filters)}
-         WHERE ${where}`,
-      )
-      .bind(...params)
-      .first<{ total_value: number; total_stock: number; cnt: number; valued_count: number }>();
-    return {
-      totalValue: row?.total_value ?? 0,
-      totalStock: row?.total_stock ?? 0,
-      count: row?.cnt ?? 0,
-      valuedCount: row?.valued_count ?? 0,
-    };
-  }
-
-  async getAnalytics(filters: PartListFilters): Promise<PartsAnalytics> {
-    const { where, params } = this.buildWhereClause(filters);
-    const from = `FROM parts p
-       JOIN categories c ON c.id = p.category_id
-       LEFT JOIN categories parent ON parent.id = c.parent_id
-       LEFT JOIN locations l ON l.id = p.location_id
-       LEFT JOIN part_statuses s ON s.id = p.status_id
-       WHERE ${where}`;
-
-    const [totalsRow, byCategory, byStatus, byManufacturer, byLocation, topValueParts, monthly, yearly] = await Promise.all([
-      this.db
-        .prepare(
-          `SELECT
-             COALESCE(SUM(CASE WHEN p.price IS NOT NULL THEN p.price * p.stock_quantity ELSE 0 END), 0) AS total_value,
-             COALESCE(SUM(p.stock_quantity), 0) AS total_stock,
-             COUNT(*) AS cnt,
-             COALESCE(SUM(CASE WHEN p.price IS NOT NULL THEN 1 ELSE 0 END), 0) AS valued_count,
-             COALESCE(SUM(CASE WHEN p.stock_quantity = 0 THEN 1 ELSE 0 END), 0) AS out_cnt,
-             COALESCE(SUM(CASE WHEN p.stock_quantity > 0 AND p.low_stock_threshold > 0 AND p.stock_quantity <= p.low_stock_threshold THEN 1 ELSE 0 END), 0) AS low_cnt,
-             COALESCE(SUM(CASE WHEN p.stock_quantity > 0 AND NOT (p.low_stock_threshold > 0 AND p.stock_quantity <= p.low_stock_threshold) THEN 1 ELSE 0 END), 0) AS healthy_cnt
-           ${from}`,
-        )
-        .bind(...params)
-        .first<{ total_value: number; total_stock: number; cnt: number; valued_count: number; out_cnt: number; low_cnt: number; healthy_cnt: number }>(),
-      this.db
-        .prepare(
-          `SELECT c.name AS name, COUNT(*) AS cnt,
-             COALESCE(SUM(p.stock_quantity), 0) AS stock,
-             COALESCE(SUM(CASE WHEN p.price IS NOT NULL THEN p.price * p.stock_quantity ELSE 0 END), 0) AS value
-           ${from}
-           GROUP BY c.id, c.name
-           ORDER BY cnt DESC`,
-        )
-        .bind(...params)
-        .all<{ name: string; cnt: number; stock: number; value: number }>(),
-      this.db
-        .prepare(
-          `SELECT s.id AS id,
-             COALESCE(s.name, '(未設定)') AS name,
-             COALESCE(s.color, '#94a3b8') AS color,
-             COUNT(*) AS cnt,
-             COALESCE(SUM(p.stock_quantity), 0) AS stock,
-             COALESCE(SUM(CASE WHEN p.price IS NOT NULL THEN p.price * p.stock_quantity ELSE 0 END), 0) AS value
-           ${from}
-           GROUP BY s.id, s.name, s.color
-           ORDER BY cnt DESC, name COLLATE NOCASE`,
-        )
-        .bind(...params)
-        .all<{ id: number | null; name: string; color: string; cnt: number; stock: number; value: number }>(),
-      this.db
-        .prepare(
-          // GROUP BY は実列を優先解決するため別名 name(p/c/l.name と衝突)は使わず式で集計する。
-          `SELECT COALESCE(NULLIF(TRIM(p.manufacturer), ''), '(未設定)') AS name, COUNT(*) AS cnt
-           ${from}
-           GROUP BY COALESCE(NULLIF(TRIM(p.manufacturer), ''), '(未設定)')
-           ORDER BY cnt DESC, name COLLATE NOCASE
-           LIMIT 12`,
-        )
-        .bind(...params)
-        .all<{ name: string; cnt: number }>(),
-      this.db
-        .prepare(
-          `SELECT COALESCE(l.name, '(未設定)') AS name, COUNT(*) AS cnt
-           ${from}
-           GROUP BY l.name
-           ORDER BY cnt DESC, name COLLATE NOCASE
-           LIMIT 12`,
-        )
-        .bind(...params)
-        .all<{ name: string; cnt: number }>(),
-      this.db
-        .prepare(
-          `SELECT p.id AS id, p.model_number AS model_number, p.price AS price, p.stock_quantity AS stock,
-             (p.price * p.stock_quantity) AS value
-           ${from} AND p.price IS NOT NULL AND p.stock_quantity > 0
-           ORDER BY value DESC, p.id DESC
-           LIMIT 10`,
-        )
-        .bind(...params)
-        .all<{ id: number; model_number: string; price: number; stock: number; value: number }>(),
-      this.db
-        .prepare(
-          `SELECT strftime('%Y-%m', p.created_at) AS month, COUNT(*) AS cnt
-           ${from}
-           GROUP BY month
-           ORDER BY month ASC`,
-        )
-        .bind(...params)
-        .all<{ month: string; cnt: number }>(),
-      this.db
-        .prepare(
-          `SELECT strftime('%Y', p.created_at) AS year, COUNT(*) AS cnt
-           ${from}
-           GROUP BY year
-           ORDER BY year DESC
-           LIMIT 12`,
-        )
-        .bind(...params)
-        .all<{ year: string; cnt: number }>(),
-    ]);
-
-    return {
-      totals: {
-        totalValue: totalsRow?.total_value ?? 0,
-        totalStock: totalsRow?.total_stock ?? 0,
-        count: totalsRow?.cnt ?? 0,
-        valuedCount: totalsRow?.valued_count ?? 0,
-      },
-      byCategory: byCategory.results.map((r) => ({ name: r.name, count: r.cnt, stock: r.stock, value: r.value })),
-      byStatus: byStatus.results.map((r) => ({ id: r.id, name: r.name, color: r.color, count: r.cnt, stock: r.stock, value: r.value })),
-      byManufacturer: byManufacturer.results.map((r) => ({ name: r.name, count: r.cnt })),
-      byLocation: byLocation.results.map((r) => ({ name: r.name, count: r.cnt })),
-      topValueParts: topValueParts.results.map((r) => ({ id: r.id, modelNumber: r.model_number, price: r.price, stock: r.stock, value: r.value })),
-      stockHealth: { healthy: totalsRow?.healthy_cnt ?? 0, low: totalsRow?.low_cnt ?? 0, out: totalsRow?.out_cnt ?? 0 },
-      monthlyAdditions: monthly.results.map((r) => ({ month: r.month, count: r.cnt })),
-      yearlyAdditions: yearly.results.map((r) => ({ year: r.year, count: r.cnt })).reverse(),
-    };
-  }
-
-  async getById(id: number): Promise<PartSummary | null> {
-    const row = await this.db
-      .prepare(
-        `SELECT p.*, c.name AS category_name, parent.name AS category_parent_name, c.slug AS category_slug, l.name AS location_name, l.code AS location_code,
+        `SELECT p.*,
+                (SELECT json_group_object(slot, version) FROM part_thumbnails WHERE part_id=p.id) AS photos_json,
+                c.name AS category_name, parent.name AS category_parent_name, c.slug AS category_slug, l.name AS location_name, l.code AS location_code,
                 s.name AS status_name, s.slug AS status_slug, s.color AS status_color
          FROM parts p
          JOIN categories c ON c.id = p.category_id
@@ -460,10 +80,45 @@ export class PartsRepository {
          WHERE p.id = ?`,
       )
       .bind(id)
-      .first<DbPartRow>();
-    return row ? this.hydratePart(row) : null;
+      .first<DbPartRow & { photos_json: string; edit_revision: number }>();
+    if (!row) return null;
+    const [part] = await hydrateParts(this.db, [row]);
+    return {
+      ...part, editRevision: row.edit_revision,
+      ...(row.thumbnail_version ? { photoVersions: JSON.parse(row.photos_json) } : {}),
+    };
   }
 
+
+  private photoStatements(input: PartWriteInput, part: number | string): D1PreparedStatement[] {
+    const changes = Object.entries(input.photos ?? (input.thumbnail === undefined ? {} : { 1: input.thumbnail }));
+    // Free all changed slots before inserting, even when the global cap is full.
+    const statements = typeof part === "number" ? changes.map(([slot]) =>
+      this.db.prepare("DELETE FROM part_thumbnails WHERE part_id = ? AND slot = ?").bind(part, Number(slot))
+    ) : [];
+    for (const [slot, jpeg] of changes) {
+      if (!jpeg) continue;
+      const key = typeof part === "number" ? "id" : "creation_token";
+      statements.push(this.db.prepare(
+        "INSERT INTO part_thumbnails (part_id, slot, version, jpeg) SELECT id, ?, ?, ? FROM parts WHERE " + key + " = ?",
+      ).bind(Number(slot), crypto.randomUUID(), jpeg, part));
+    }
+    return statements;
+  }
+
+  private async writePart(statements: D1PreparedStatement[]) {
+    try {
+      return await this.db.batch(statements);
+    } catch (error) {
+      if (String(error).includes("PART_EDIT_CONFLICT")) {
+        throw new AppError("PART_EDIT_CONFLICT", "編集中に部品が更新されました。入力内容を控えてページを再読み込みしてください。", 409);
+      }
+      if (String(error).includes("THUMBNAIL_LIMIT")) {
+        throw new AppError("THUMBNAIL_LIMIT", "画像は全体で2,000枚までです。画像を外して保存してください。", 409);
+      }
+      throw error;
+    }
+  }
 
   async create(input: PartRecordInput, tagIds: number[]): Promise<number> {
     // A request token lets all child inserts reference the new row in one
@@ -475,11 +130,8 @@ export class PartsRepository {
         "stock_quantity, price, location_id, case_number, purchase_url, datasheet_url, memo, " +
         "low_stock_threshold, search_text, status_id, creation_token) " +
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
-      ).bind(input.categoryId, input.modelNumber, input.name, input.description ?? null,
-        input.manufacturer ?? null, input.footprint ?? null, input.stockQuantity, input.price ?? null,
-        input.locationId ?? null, input.caseNumber ?? null, input.purchaseUrl || null,
-        input.datasheetUrl || null, input.memo ?? null, input.lowStockThreshold,
-        input.searchText, input.statusId ?? null, token),
+      ).bind(...partValues(input), token),
+      ...this.photoStatements(input, token),
       ...input.attributes.map((a) => this.db.prepare(
         "INSERT INTO part_attributes (part_id, key, label, value, unit, normalized_value) " +
         "SELECT id, ?, ?, ?, ?, ? FROM parts WHERE creation_token = ?",
@@ -507,7 +159,7 @@ export class PartsRepository {
         "SELECT id, 'initial', 0, ?, ?, 'initial', 'Initial stock' FROM parts WHERE creation_token = ?",
       ).bind(input.stockQuantity, input.stockQuantity, token),
     ];
-    const output = await this.db.batch(statements);
+    const output = await this.writePart(statements);
     const id = Number((output[0]?.results?.[0] as { id?: number } | undefined)?.id);
     if (!Number.isSafeInteger(id) || id <= 0) {
       throw new AppError("PART_CREATE_FAILED", "Failed to create part.", 500);
@@ -533,17 +185,14 @@ export class PartsRepository {
 
 
   async update(id: number, input: PartRecordInput, tagIds: number[], movement?: StockMovementInput): Promise<void> {
-    const [result] = await this.db.batch([
+    const [result] = await this.writePart([
       this.db.prepare(
         "UPDATE parts SET category_id = ?, model_number = ?, name = ?, description = ?, manufacturer = ?, " +
         "footprint = ?, stock_quantity = ?, price = ?, location_id = ?, case_number = ?, purchase_url = ?, " +
         "datasheet_url = ?, memo = ?, low_stock_threshold = ?, search_text = ?, status_id = ?, " +
-        "updated_at = datetime('now') WHERE id = ?",
-      ).bind(input.categoryId, input.modelNumber, input.name, input.description ?? null,
-        input.manufacturer ?? null, input.footprint ?? null, input.stockQuantity, input.price ?? null,
-        input.locationId ?? null, input.caseNumber ?? null, input.purchaseUrl || null,
-        input.datasheetUrl || null, input.memo ?? null, input.lowStockThreshold, input.searchText,
-        input.statusId ?? null, id),
+        "edit_revision = COALESCE(?, edit_revision) + 1, updated_at = datetime('now') WHERE id = ?",
+      ).bind(...partValues(input), input.editRevision ?? null, id),
+      ...this.photoStatements(input, id),
       ...this.replaceAttributesStatements(id, input.attributes),
       ...this.replaceTagsStatements(id, tagIds),
       ...this.replaceAlternativesStatements(id, input.alternatives ?? []),
@@ -763,105 +412,17 @@ export class PartsRepository {
     }
   }
 
-  private async hydrateParts(rows: DbPartRow[]): Promise<PartSummary[]> {
-    const parts: PartSummary[] = [];
-    for (let offset = 0; offset < rows.length; offset += 80) {
-      const group = rows.slice(offset, offset + 80);
-      const ids = group.map((r) => r.id);
-      const marks = ids.map(() => "?").join(", ");
-      const [attributesResult, tagsResult, valuesResult] = await Promise.all([
-        this.db.prepare("SELECT * FROM part_attributes WHERE part_id IN (" + marks + ") ORDER BY id")
-          .bind(...ids).all<DbPartAttributeRow>(),
-        this.db.prepare("SELECT pt.part_id AS bound_part_id, t.* FROM tags t JOIN part_tags pt ON pt.tag_id = t.id WHERE pt.part_id IN (" + marks + ") ORDER BY t.name COLLATE NOCASE")
-          .bind(...ids).all<DbTagRow & { bound_part_id: number }>(),
-        this.db.prepare("SELECT pav.*, ad.key, ad.label FROM part_attribute_values pav JOIN attribute_definitions ad ON ad.id = pav.attribute_definition_id WHERE pav.part_id IN (" + marks + ") ORDER BY ad.sort_order")
-          .bind(...ids).all<DbPartAttributeValueRow>(),
-      ]);
-      const attributes = new Map<number, PartAttribute[]>();
-      const tags = new Map<number, Tag[]>();
-      const values = new Map<number, PartAttributeValue[]>();
-      for (const row of attributesResult.results) {
-        const group = attributes.get(row.part_id) ?? [];
-        group.push(mapAttribute(row));
-        attributes.set(row.part_id, group);
-      }
-      for (const row of tagsResult.results) {
-        const group = tags.get(row.bound_part_id) ?? [];
-        group.push(mapTag(row));
-        tags.set(row.bound_part_id, group);
-      }
-      for (const row of valuesResult.results) {
-        const group = values.get(row.part_id) ?? [];
-        group.push(mapPartAttributeValue(row));
-        values.set(row.part_id, group);
-      }
-      for (const row of group) {
-        parts.push(mapPart(row, attributes.get(row.id) ?? [], tags.get(row.id) ?? [], values.get(row.id) ?? []));
-      }
-    }
-    return parts;
-  }
-
-  private async hydratePart(row: DbPartRow): Promise<PartSummary> {
-    const [attributes, tags, attributeValues] = await Promise.all([
-      this.listAttributes(row.id),
-      this.listTags(row.id),
-      this.listAttributeValues(row.id),
-    ]);
-    return mapPart(row, attributes, tags, attributeValues);
-  }
-
-  private async listAttributes(partId: number): Promise<PartAttribute[]> {
-    const { results } = await this.db
-      .prepare("SELECT * FROM part_attributes WHERE part_id = ? ORDER BY id")
-      .bind(partId)
-      .all<DbPartAttributeRow>();
-    return results.map(mapAttribute);
-  }
-
-  private async listTags(partId: number): Promise<Tag[]> {
-    const { results } = await this.db
-      .prepare(
-        `SELECT t.*
-         FROM tags t
-         JOIN part_tags pt ON pt.tag_id = t.id
-         WHERE pt.part_id = ?
-         ORDER BY t.name COLLATE NOCASE`,
-      )
-      .bind(partId)
-      .all<DbTagRow>();
-    return results.map(mapTag);
-  }
-
-  // 代替候補を取得し、各テキストが既存部品（型番か部品名一致）に合致すればリンク先IDを付与する。
   async listAlternatives(partId: number): Promise<PartAlternative[]> {
-    const { results } = await this.db
-      .prepare("SELECT id, text FROM part_alternatives WHERE part_id = ? ORDER BY sort_order, id")
-      .bind(partId)
-      .all<{ id: number; text: string }>();
-    return Promise.all(
-      results.map(async ({ text }) => {
-        const matched = await this.db
-          .prepare("SELECT id FROM parts WHERE archived_at IS NULL AND id != ? AND (model_number = ? OR name = ?) LIMIT 1")
-          .bind(partId, text, text)
-          .first<{ id: number }>();
-        return { text, linkedPartId: matched?.id ?? null };
-      }),
-    );
-  }
-
-  private async listAttributeValues(partId: number): Promise<PartAttributeValue[]> {
-    const { results } = await this.db
-      .prepare(
-        `SELECT pav.*, ad.key, ad.label
-         FROM part_attribute_values pav
-         JOIN attribute_definitions ad ON ad.id = pav.attribute_definition_id
-         WHERE pav.part_id = ?
-         ORDER BY ad.sort_order`,
-      )
-      .bind(partId)
-      .all<DbPartAttributeValueRow>();
-    return results.map(mapPartAttributeValue);
+    const { results } = await this.db.prepare(`
+      SELECT a.text, (
+        SELECT p.id FROM parts p
+        WHERE p.archived_at IS NULL AND p.id != a.part_id
+          AND (p.model_number = a.text OR p.name = a.text)
+        LIMIT 1
+      ) AS linkedPartId
+      FROM part_alternatives a WHERE a.part_id = ? ORDER BY a.sort_order, a.id
+    `).bind(partId).all<PartAlternative>();
+    return results;
   }
 
   private replaceAttributesStatements(partId: number, attributes: PartAttribute[]): D1PreparedStatement[] {
@@ -948,20 +509,8 @@ export class PartsRepository {
   private async rebuildSearchTextForRows(rows: DbPartRow[]): Promise<void> {
     const statements: D1PreparedStatement[] = [];
 
-    for (const part of await this.hydrateParts(rows)) {
-      const searchText = toSearchText({
-        modelNumber: part.modelNumber,
-        name: part.name,
-        description: part.description,
-        manufacturer: part.manufacturer,
-        footprint: part.footprint,
-        caseNumber: part.caseNumber,
-        locationName: part.locationName,
-        memo: part.memo,
-        categoryName: part.categoryName,
-        tagNames: part.tags.map((tag) => tag.name),
-        attributes: part.attributes,
-      });
+    for (const part of await hydrateParts(this.db, rows)) {
+      const searchText = toSearchText({ ...part, tagNames: part.tags.map(tag => tag.name) });
       statements.push(
         this.db.prepare("UPDATE parts SET search_text = ?, updated_at = datetime('now') WHERE id = ?").bind(searchText, part.id),
       );
