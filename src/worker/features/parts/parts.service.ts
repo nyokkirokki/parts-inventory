@@ -28,13 +28,15 @@ export class PartsService {
     private readonly tagsRepository: TagsRepository,
   ) {}
 
+  listWithOverview(filters: PartListFilters) {
+    return this.partsRepository.listWithOverview(filters);
+  }
+
   async list(filters: PartListFilters): Promise<{ items: PartSummary[]; total: number }> {
     return this.partsRepository.list(filters);
   }
 
-  async getStats(
-    filters: PartListFilters,
-  ): Promise<{ totalValue: number; totalStock: number; count: number; valuedCount: number }> {
+  getStats(filters: PartListFilters): Promise<PartsAnalytics["totals"]> {
     return this.partsRepository.getStats(filters);
   }
 
@@ -45,15 +47,15 @@ export class PartsService {
   async getDetail(id: number): Promise<PartDetail> {
     const part = await this.partsRepository.getById(id);
     if (!part) throw new AppError("PART_NOT_FOUND", "Part not found.", 404);
-    return {
-      ...part,
-      movements: await this.partsRepository.listMovements(id),
-      alternatives: await this.partsRepository.listAlternatives(id),
-    };
+    const [movements, alternatives] = await Promise.all([
+      this.partsRepository.listMovements(id),
+      this.partsRepository.listAlternatives(id),
+    ]);
+    return { ...part, movements, alternatives };
   }
 
-  async create(input: PartWriteInput): Promise<PartDetail> {
-    input = prepareAttributes(input);
+  private async prepareWrite(raw: PartWriteInput, previous?: PartSummary) {
+    const input = prepareAttributes(raw, previous);
     const { tagIds, tagNames } = await this.resolveTags(input);
     const category = await this.categoriesRepository.findById(input.categoryId);
     if (!category) throw new AppError("CATEGORY_NOT_FOUND", "Category not found.", 404);
@@ -61,42 +63,22 @@ export class PartsService {
       input.locationId ??
       (input.locationName ? await this.partsRepository.ensureLocationByName(input.locationName) : null);
 
-    const id = await this.partsRepository.create(
-      {
-        ...input,
-        locationId,
-        searchText: toSearchText({
-          modelNumber: input.modelNumber,
-          name: input.name,
-          description: input.description,
-          manufacturer: input.manufacturer,
-          footprint: input.footprint,
-          caseNumber: input.caseNumber,
-          locationName: input.locationName,
-          memo: input.memo,
-          categoryName: category.name,
-          tagNames,
-          attributes: input.attributes,
-        }),
-      },
-      tagIds,
-    );
+    const searchText = toSearchText({ ...input, categoryName: category.name, tagNames });
+    return { record: { ...input, locationId, searchText }, tagIds };
+  }
 
-    return this.getDetail(id);
+  async create(input: PartWriteInput): Promise<PartDetail> {
+    const { record, tagIds } = await this.prepareWrite(input);
+    return this.getDetail(await this.partsRepository.create(record, tagIds));
   }
 
   async update(id: number, input: PartWriteInput): Promise<PartDetail> {
     const existing = await this.partsRepository.getById(id);
     if (!existing) throw new AppError("PART_NOT_FOUND", "Part not found.", 404);
-    input = prepareAttributes(input, existing);
-
-    const { tagIds, tagNames } = await this.resolveTags(input);
-    const category = await this.categoriesRepository.findById(input.categoryId);
-    if (!category) throw new AppError("CATEGORY_NOT_FOUND", "Category not found.", 404);
-    const locationId =
-      input.locationId ??
-      (input.locationName ? await this.partsRepository.ensureLocationByName(input.locationName) : null);
-
+    if (input.editRevision !== undefined && input.editRevision !== existing.editRevision) {
+      throw new AppError("PART_EDIT_CONFLICT", "編集中に部品が更新されました。入力内容を控えてページを再読み込みしてください。", 409);
+    }
+    const { record, tagIds } = await this.prepareWrite(input, existing);
     const stockMovement =
       existing.stockQuantity !== input.stockQuantity
         ? {
@@ -109,29 +91,7 @@ export class PartsService {
           }
         : undefined;
 
-    await this.partsRepository.update(
-      id,
-      {
-        ...input,
-        locationId,
-        searchText: toSearchText({
-          modelNumber: input.modelNumber,
-          name: input.name,
-          description: input.description,
-          manufacturer: input.manufacturer,
-          footprint: input.footprint,
-          caseNumber: input.caseNumber,
-          locationName: input.locationName,
-          memo: input.memo,
-          categoryName: category.name,
-          tagNames,
-          attributes: input.attributes,
-        }),
-      },
-      tagIds,
-      stockMovement,
-    );
-
+    await this.partsRepository.update(id, { ...record, editRevision: existing.editRevision }, tagIds, stockMovement);
     return this.getDetail(id);
   }
 

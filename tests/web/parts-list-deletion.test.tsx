@@ -213,3 +213,70 @@ it.each(["viewer", "editor"] as const)("hides restricted actions for %s", async 
   expect(screen.queryByRole("link", {name:"エクスポート"})).toBeNull();
   expect(screen.queryAllByRole("link", {name:"編集"}).length > 0).toBe(role === "editor");
 });
+
+describe("part actions on desktop and mobile", () => {
+  it.each(["viewer", "editor", "admin"] as const)("applies the same permissions to both layouts for %s", async role => {
+    vi.mocked(apiClient.listParts).mockResolvedValue({ items: [part(1)], total: 1, page: 1, pageSize: 50 });
+    mount("/parts", role);
+    const card = await screen.findByRole("article");
+    const row = screen.getByRole("row", { name: /Part-1/ });
+    for (const container of [row, card]) {
+      const controls = within(container);
+      expect(controls.getByRole("link", { name: "詳細" }).getAttribute("href")).toBe("/parts/1");
+      expect(!!controls.queryByRole("link", { name: "編集" })).toBe(role !== "viewer");
+      expect(!!controls.queryByRole("button", { name: "複製" })).toBe(role !== "viewer");
+      expect(!!controls.queryByRole("button", { name: "削除" })).toBe(role === "admin");
+    }
+  });
+});
+
+it("stops column resizing on mouseup and when leaving the list mid-drag", async () => {
+  vi.mocked(apiClient.listParts).mockResolvedValue({ items: [part(1)], total: 1, page: 1, pageSize: 50 });
+  mount("/parts");
+  await screen.findByRole("article");
+  const handle = document.querySelector("th .cursor-col-resize")!;
+  const listen = vi.spyOn(document, "addEventListener");
+  try {
+    function startDrag() {
+      listen.mockClear();
+      fireEvent.mouseDown(handle, { clientX: 10 });
+      const options = listen.mock.calls.find(([event]) => event === "mousemove")?.[2] as AddEventListenerOptions;
+      expect(options.signal?.aborted).toBe(false);
+      return options.signal!;
+    }
+    const first = startDrag();
+    fireEvent.mouseUp(document);
+    expect(first.aborted).toBe(true);
+    const second = startDrag();
+    cleanup();
+    expect(second.aborted).toBe(true);
+  } finally {
+    listen.mockRestore();
+  }
+});
+
+it("starts ordinary category results and headers before category metadata resolves", async () => {
+  let finish!: (value: Awaited<ReturnType<typeof apiClient.listCategories>>) => void;
+  vi.mocked(apiClient.listCategories).mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  vi.mocked(apiClient.listParts).mockResolvedValue({ items: [part(1)], total: 1, page: 1, pageSize: 50 });
+  mount("/parts?categoryId=1");
+  expect(apiClient.listParts).toHaveBeenCalledTimes(1);
+  expect(apiClient.listCategoryHeaders).toHaveBeenCalledWith(1);
+  finish([]);
+  await screen.findByRole("article");
+});
+
+it("does not query an invalid specification filter before checking parent categories", async () => {
+  const base = { sortOrder: 0, createdAt: "", updatedAt: "" };
+  vi.mocked(apiClient.listCategories).mockResolvedValue([
+    { ...base, id: 1, name: "IC", slug: "ic" },
+    { ...base, id: 2, name: "RF", slug: "rf", parentId: 1 },
+  ]);
+  vi.mocked(apiClient.listParts).mockResolvedValue({ items: [part(1)], total: 1, page: 1, pageSize: 50 });
+  mount("/parts?categoryId=1&attrs=old&page=3");
+  await screen.findByRole("article");
+  expect(apiClient.listParts).toHaveBeenCalledTimes(1);
+  const [params] = vi.mocked(apiClient.listParts).mock.calls[0];
+  expect(params.has("attrs")).toBe(false);
+  expect(params.has("page")).toBe(false);
+});

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampPartsPage, clearMixedCategorySpecFilters, clearSearchParamValues, toggleSearchParamValue } from "../../src/web/lib/url-filters";
+import { clampPartsPage, clearMixedCategorySpecFilters, updatePartsFilters, toggleSearchParamValue } from "../../src/web/lib/url-filters";
 
 describe("url filters", () => {
   it("adds multiple tagId values without removing other filters", () => {
@@ -20,7 +20,7 @@ describe("url filters", () => {
 
   it("clears tagId values only", () => {
     const params = new URLSearchParams("categoryId=3&tagId=1&tagId=2");
-    const next = clearSearchParamValues(params, "tagId");
+    const next = updatePartsFilters(params, { tagId: null });
 
     expect(next.getAll("tagId")).toEqual([]);
     expect(next.get("categoryId")).toBe("3");
@@ -49,4 +49,22 @@ it("removes hidden mixed-category attribute conditions but preserves other filte
   expect(next.toString()).toBe("categoryId=1&tagId=2&q=IC");
   expect(params.has("attrs")).toBe(true);
   expect(clearMixedCategorySpecFilters(new URLSearchParams("categoryId=1&sort=updatedAt"))).toBeNull();
+});
+
+it("starts tab and tag changes on page one while retaining unrelated filters", () => {
+  const before = new URLSearchParams("page=4&tagId=1&tagId=2&q=IC&archived=archived&pageSize=20");
+  const tab = updatePartsFilters(before, { archived: undefined, q: undefined, stockStatus: "in_stock" });
+  expect(tab.toString()).toBe("tagId=1&tagId=2&pageSize=20&stockStatus=in_stock");
+  expect(toggleSearchParamValue(before, "tagId", "1").get("page")).toBeNull();
+  expect(before.get("page")).toBe("4");
+});
+
+it("clears specifications and their sort only when changing categories", () => {
+  const before = new URLSearchParams("categoryId=3&attrs=test&sort=mixed_attr_v&direction=asc&page=2");
+  const stock = updatePartsFilters(before, { stockStatus: "low_stock" });
+  expect(stock.get("attrs")).toBe("test");
+  expect(stock.get("sort")).toBe("mixed_attr_v");
+  expect(updatePartsFilters(stock, { categoryId: "4" }).toString()).toBe("categoryId=4&stockStatus=low_stock");
+  before.set("sort", "name");
+  expect(updatePartsFilters(before, { categoryId: "" }).toString()).toBe("sort=name&direction=asc");
 });

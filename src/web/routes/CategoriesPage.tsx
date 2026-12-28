@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import type { Category, PartSummary, Tag } from "@shared/types";
+import type { Category, Tag } from "@shared/types";
 import { Loading } from "../components/ui/Loading";
 import { apiClient, ApiError } from "../lib/api-client";
 import { formatDate } from "../lib/format";

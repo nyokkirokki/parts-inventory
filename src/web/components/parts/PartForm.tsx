@@ -1,3 +1,5 @@
+import { PhotoEditor } from "./PhotoEditor";
+import type { PhotoChanges } from "@shared/types";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import type { AttributeDefinition, Category, PartAttribute, PartDetail, PartStatus, PartWriteInput, Tag } from "@shared/types";
@@ -24,6 +26,8 @@ function numericValue(value: string, fallback = 0): number {
 
 export function PartForm({ categories, tags, statuses, initialPart, onSubmit }: PartFormProps) {
   const parents = categories.filter(category => category.parentId == null);
+  const [photos, setPhotos] = useState<PhotoChanges>({});
+  const [converting, setConverting] = useState(false);
   const [selectedId, setSelectedId] = useState(initialPart?.categoryId);
   const categoryId = selectedId ?? parents[0]?.id ?? 0;
   const parentId = categories.find(category => category.id === categoryId)?.parentId ?? categoryId;
@@ -49,6 +53,7 @@ export function PartForm({ categories, tags, statuses, initialPart, onSubmit }: 
   const [newTags, setNewTags] = useState("");
   const [alternatives, setAlternatives] = useState<string[]>(initialPart?.alternatives?.map((a) => a.text) ?? []);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const [draftError, setDraftError] = useState("");
 
   // Category attribute definitions
@@ -79,7 +84,8 @@ export function PartForm({ categories, tags, statuses, initialPart, onSubmit }: 
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (!definitionsReady || isSubmitting) return;
+    if (!definitionsReady || converting || isSubmitting) return;
+    setSaveError("");
     setDraftError("");
     const draft = attributes.filter(a => a.key.trim() && a.value.trim());
     if (new Set(draft.map(a => a.key.trim())).size !== draft.length) {
@@ -111,6 +117,8 @@ export function PartForm({ categories, tags, statuses, initialPart, onSubmit }: 
     setIsSubmitting(true);
     try {
       await onSubmit({
+        ...(initialPart?.id ? { editRevision: initialPart.editRevision } : {}),
+        ...(Object.keys(photos).length ? { photos } : {}),
         categoryId,
         modelNumber,
         name: name.trim() || modelNumber.trim(),
@@ -131,6 +139,8 @@ export function PartForm({ categories, tags, statuses, initialPart, onSubmit }: 
         tagNames: newTags.split(",").map((tag) => tag.trim()).filter(Boolean),
         alternatives: alternatives.map((s) => s.trim()).filter(Boolean),
       });
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : "保存に失敗しました。入力内容は保持されています。");
     } finally {
       setIsSubmitting(false);
     }
@@ -174,6 +184,8 @@ export function PartForm({ categories, tags, statuses, initialPart, onSubmit }: 
           <Field label="部品名">
             <input className={inputClass} value={name} onChange={(event) => setName(event.target.value)} placeholder="例：抵抗 10kΩ" />
           </Field>
+          <PhotoEditor saved={initialPart?.id ? initialPart.photoVersions : undefined}
+            changes={photos} onChange={setPhotos} disabled={isSubmitting} onBusy={setConverting} />
           <Field label="ステータス">
             <select className={inputClass} value={statusId} onChange={(event) => setStatusId(event.target.value ? Number(event.target.value) : "")}>
               <option value="">未設定</option>
@@ -320,7 +332,8 @@ export function PartForm({ categories, tags, statuses, initialPart, onSubmit }: 
         </button>
       </section>
 
-      <button disabled={isSubmitting || !definitionsReady} className="rounded-md bg-slate-900 px-4 py-3 font-medium text-white disabled:opacity-60">
+      {saveError && <p role="alert" className="text-sm text-app-danger">{saveError}</p>}
+      <button disabled={isSubmitting || converting || !definitionsReady} className="rounded-md bg-slate-900 px-4 py-3 font-medium text-white disabled:opacity-60">
         保存
       </button>
     </form>

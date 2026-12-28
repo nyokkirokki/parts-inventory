@@ -20,7 +20,7 @@ function PartEditContent({id}: {id:number}) {
 
   useEffect(() => {
     let active = true;
-    Promise.all([apiClient.getPart(id), apiClient.listCategories(), apiClient.listTags(), apiClient.listStatuses()])
+    Promise.all([apiClient.getPart(id, true), apiClient.listCategories(), apiClient.listTags(), apiClient.listStatuses()])
       .then(([partData, categoryData, tagData, statusData]) => {
         if (!active) return;
         setPart(partData);

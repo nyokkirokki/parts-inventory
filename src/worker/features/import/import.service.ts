@@ -30,7 +30,7 @@ export class ImportService {
   private readonly partsService: PartsService;
   private readonly batchesRepository: ImportBatchesRepository;
 
-  constructor(private readonly db: D1Database) {
+  constructor(db: D1Database) {
     this.partsRepository = new PartsRepository(db);
     const tagsRepository = new TagsRepository(db);
     this.categoriesRepository = new CategoriesRepository(db);
@@ -83,6 +83,7 @@ export class ImportService {
           await this.partsService.update(existing.id, {
             ...previous,
             ...payload,
+            editRevision: before.editRevision,
             stockQuantity: row.stock_quantity ?? previous.stockQuantity,
             lowStockThreshold: row.low_stock_threshold ?? previous.lowStockThreshold,
             price: row.price === undefined ? previous.price : row.price,

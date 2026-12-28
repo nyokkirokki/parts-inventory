@@ -1,0 +1,43 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { cropArea, loadThumbnail } from "../../src/web/lib/thumbnails";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+it("batches uncached images, coalesces duplicate renders and reuses cached versions", async () => {
+  vi.useFakeTimers();
+  const fetchMock = vi.fn(async (path: string) => {
+    const keys = new URL(path, "https://inventory.test").searchParams.getAll("v");
+    expect(keys.length).toBeLessThanOrEqual(24);
+    return { ok: true, json: async () => ({ data: Object.fromEntries(keys.map(key => [key, "image-" + key])) }) };
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  const keys = Array.from({ length: 50 }, () => crypto.randomUUID());
+  const requests = keys.map(loadThumbnail);
+  expect(loadThumbnail(keys[0])).toBe(requests[0]);
+  await vi.advanceTimersByTimeAsync(50);
+  expect(await Promise.all(requests)).toEqual(keys.map(key => "image-" + key));
+  await Promise.all(keys.map(loadThumbnail));
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+});
+
+it("allows retry after a failed batch", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("fetch", vi.fn().mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ data: { retry: "ok" } }) }));
+  const first = loadThumbnail("retry");
+  await vi.advanceTimersByTimeAsync(50);
+  expect(await first).toBeUndefined();
+  const second = loadThumbnail("retry");
+  await vi.advanceTimersByTimeAsync(50);
+  expect(await second).toBe("ok");
+});
+
+it("preserves the entire frame or crops at the chosen zoom and position", () => {
+  const source = { width: 1200, height: 800 } as ImageBitmap;
+  expect(cropArea(source, 0, 1, 1)).toEqual({ x: 0, y: 0, width: 1200, height: 800 });
+  expect(cropArea(source, 1, 0.5, 0.5)).toEqual({ x: 200, y: 0, width: 800, height: 800 });
+  expect(cropArea(source, 2, 1, 1)).toEqual({ x: 800, y: 400, width: 400, height: 400 });
+});

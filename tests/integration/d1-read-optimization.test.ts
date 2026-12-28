@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createTestClient } from "./harness";
 
 describe("D1 category and aggregate read optimization", () => {
@@ -44,4 +44,92 @@ describe("D1 category and aggregate read optimization", () => {
     const analytics = (await client.request(`/api/parts/analytics?categoryId=${parent.id}`)).body.data;
     expect(analytics.stockHealth).toEqual({ out: 1, low: 1, healthy: 1 });
   });
+});
+
+it("returns the same page, totals and five newest results in one overview request", async () => {
+  const { request } = createTestClient();
+  for (let i = 0; i < 8; i++) {
+    const result = await request("/api/parts", { method: "POST", body: JSON.stringify({
+      categoryId: 2, modelNumber: "OV-" + i, name: "OV-" + i, stockQuantity: i, price: i % 2 ? null : 42,
+      attributes: [{ key: "package", value: "ov-case" + i }],
+    }) });
+    expect(result.response.status).toBe(201);
+  }
+  for (const filter of ["categoryId=2", "q=OV-", "q=ov-case", "q=no-such-ov", "q=OV-&categoryId=2&sort=attr_package", "q=OV-&stockStatus=in_stock"]) {
+    const stats = (await request("/api/parts/stats?" + filter)).body.data;
+    if (filter === "q=OV-") {
+      expect(stats).toEqual({ count: 8, valuedCount: 4, totalStock: 28, totalValue: 504 });
+    }
+    const recentFilter = new URLSearchParams(filter);
+    recentFilter.set("sort", "updatedAt");
+    const recent = (await request("/api/parts?" + recentFilter + "&direction=desc&pageSize=5")).body.data;
+    for (const page of [1, 2, 100]) {
+      const path = "/api/parts?" + filter + "&pageSize=3&page=" + page;
+      const original = (await request(path)).body;
+      const { response, body } = await request(path + "&overview=1");
+      expect(response.status).toBe(200);
+      expect(body.data).toEqual(original.data);
+      expect(body.total).toBe(original.total);
+      expect(body.overview.stats).toEqual(stats);
+      expect(body.overview.recent).toEqual(recent.map(({ id, modelNumber, updatedAt }: { id: number; modelNumber: string; updatedAt: string }) =>
+        ({ id, modelNumber, updatedAt })));
+    }
+  }
+});
+
+it("resolves alternative links in display order with one query regardless of candidate count", async () => {
+  const { db, request } = createTestClient();
+  async function add(modelNumber: string, alternatives: string[] = []) {
+    const res = await request("/api/parts", { method: "POST", body: JSON.stringify({
+      categoryId: 2, modelNumber, name: modelNumber + " name", stockQuantity: 1, alternatives,
+    }) });
+    expect(res.response.status).toBe(201);
+    return res.body.data.id;
+  }
+  const linked = await add("ALT-active");
+  const archived = await add("ALT-old");
+  await request("/api/parts/" + archived, { method: "DELETE" });
+  const id = await add("ALT-self", ["ALT-active name", "ALT-old", "ALT-self", "unknown", "ALT-active"]);
+  const prepare = vi.spyOn(db, "prepare");
+  await request("/api/parts/" + linked);
+  const emptyDetailQueries = prepare.mock.calls.length;
+  prepare.mockClear();
+  const detail = await request("/api/parts/" + id);
+  expect(prepare).toHaveBeenCalledTimes(emptyDetailQueries);
+  expect(detail.body.data.alternatives).toEqual([
+    { text: "ALT-active name", linkedPartId: linked },
+    { text: "ALT-old", linkedPartId: null },
+    { text: "ALT-self", linkedPartId: null },
+    { text: "unknown", linkedPartId: null },
+    { text: "ALT-active", linkedPartId: linked },
+  ]);
+  expect(prepare.mock.calls.filter(([sql]) => /FROM part_alternatives/i.test(sql))).toHaveLength(1);
+  prepare.mockRestore();
+});
+
+it("exports every matching row in list order, without the list page limit", async () => {
+  const { request } = createTestClient();
+  for (const modelNumber of ["PARITY-C", "PARITY-A", "PARITY-B", "OUTSIDE"]) {
+    const created = await request("/api/parts", { method: "POST", body: JSON.stringify({
+      categoryId: 2, modelNumber, name: modelNumber, stockQuantity: 1,
+      attributes: [{ key: "package", value: "0603" }],
+    }) });
+    expect(created.response.status).toBe(201);
+  }
+  const query = "categoryId=2&q=PARITY-";
+  const first = await request("/api/parts?" + query + "&pageSize=2");
+  const last = await request("/api/parts?" + query + "&pageSize=2&page=2");
+  const exported = await request("/api/export/parts?" + query + "&format=json&mode=raw");
+  expect(first.body.data).toHaveLength(2);
+  expect(last.body.data).toHaveLength(1);
+  expect(exported.body.parts).toEqual([...first.body.data, ...last.body.data]);
+});
+
+it("finds a full model number even when legacy search text omits the suffix", async () => {
+  const { request } = createTestClient();
+  const query = "q=ATMEGA328P-PU";
+  const list = await request("/api/parts?" + query + "&overview=1");
+  expect(list.body.data).toContainEqual(expect.objectContaining({ modelNumber: "ATMEGA328P-PU" }));
+  expect(list.body.overview.stats.count).toBe(1);
+  expect((await request("/api/parts/stats?" + query)).body.data.count).toBe(1);
 });

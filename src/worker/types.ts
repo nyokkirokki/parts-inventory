@@ -69,6 +69,7 @@ export type DbBugReportRow = {
 };
 
 export type DbPartRow = {
+  thumbnail_version?: string | null;
   id: number;
   category_id: number;
   category_name: string;
@@ -156,14 +157,6 @@ export type DbCategoryListHeaderRow = {
   definition_sort_order: number | null;
   definition_created_at: string | null;
   definition_updated_at: string | null;
-};
-
-export type DbPartAlternativeRow = {
-  id: number;
-  part_id: number;
-  text: string;
-  sort_order: number;
-  created_at: string;
 };
 
 export type DbStockMovementRow = {

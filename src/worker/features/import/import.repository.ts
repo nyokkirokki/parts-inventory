@@ -126,6 +126,7 @@ export class ImportBatchesRepository {
       "AND EXISTS (SELECT 1 FROM import_batch_entries WHERE batch_id=?)",
       "AND NOT EXISTS (SELECT 1 FROM import_batch_entries e LEFT JOIN parts p ON p.id=e.part_id",
       "WHERE e.batch_id=? AND (e.after_json IS NULL OR p.id IS NULL OR p.archived_at IS NOT NULL",
+      "OR (e.action='create' AND p.thumbnail_version IS NOT NULL)",
       "OR (" + mismatch + ")",
       "OR (SELECT COUNT(*) FROM part_attributes pa WHERE pa.part_id=e.part_id) != json_array_length(e.after_json,'$.attributes')",
       "OR EXISTS (SELECT 1 FROM part_attributes pa WHERE pa.part_id=e.part_id",
@@ -216,10 +217,6 @@ export class ImportBatchesRepository {
       }
       throw error;
     }
-  }
-
-  async markReverted(id: number): Promise<void> {
-    await this.db.prepare("UPDATE import_batches SET reverted_at = datetime('now') WHERE id = ?").bind(id).run();
   }
 }
 

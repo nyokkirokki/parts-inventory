@@ -20,7 +20,7 @@ type ApiResult<T> = {
 async function request<T = any>(path: string, options: RequestInit = {}): Promise<ApiResult<T>> {
   const headers = new Headers(options.headers);
   headers.set("authorization", basicAuthHeader());
-  if (options.body) headers.set("content-type", "application/json");
+  if (options.body || ["POST", "PUT", "PATCH", "DELETE"].includes(options.method?.toUpperCase() ?? "GET")) headers.set("content-type", "application/json");
 
   const response = await fetch(`${baseUrl}${path}`, { ...options, headers });
   const contentType = response.headers.get("content-type") ?? "";
@@ -233,6 +233,7 @@ describeApi("API integration tests", () => {
         ],
       }),
     });
+    expect(part.response.status).toBe(201);
     await request("/api/parts", {
       method: "POST",
       body: JSON.stringify({

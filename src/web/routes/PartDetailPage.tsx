@@ -1,3 +1,4 @@
+import { PartThumbnail } from "../components/parts/PartThumbnail";
 import { useAccess } from "../lib/access";
 import { SpecText } from "../components/parts/SpecText";
 import { useEffect, useRef, useState } from "react";
@@ -81,6 +82,13 @@ function PartDetailContent({ id }: { id: number }) {
         <div className="flex flex-col items-start justify-between gap-3 sm:flex-row">
           <div className="min-w-0">
             <Link to={`/parts?categoryId=${part.categoryId}`} className="text-xs text-app-link hover:underline [overflow-wrap:anywhere]" title={formatCategoryPath(part)}>{formatCategoryPath(part)}</Link>
+            {part.thumbnailVersion && (
+              <div className="my-2 flex flex-wrap gap-2">
+                {Object.values(part.photoVersions ?? { 1: part.thumbnailVersion }).map(version =>
+                  <PartThumbnail key={version} version={version} size={160} />
+                )}
+              </div>
+            )}
             <h1 className="break-words text-xl font-semibold text-slate-950 sm:text-2xl">{part.modelNumber}</h1>
             <p className="mt-1 max-w-3xl break-words text-sm text-slate-500">{part.description}</p>
           </div>
