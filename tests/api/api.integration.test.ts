@@ -125,6 +125,7 @@ describeApi("API integration tests", () => {
       body: JSON.stringify({
         categoryId: category.body.data.id,
         modelNumber: `RF-${suffix}`,
+        editRevision: created.body.data.editRevision,
         name: "2.4GHz Module Updated",
         stockQuantity: 5,
         price: 320,

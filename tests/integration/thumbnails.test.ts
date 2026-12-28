@@ -15,8 +15,8 @@ it("keeps photos private and out of list responses, supports replace, clear and 
   const url = "/api/parts/" + id;
   const photos = "/api/parts/thumbnails?v=";
   const viewer = { authorization: authHeader("read", "read-only") };
-  const edit = (value?: string | null) => request(url, {
-    method: "PUT", body: JSON.stringify({ ...part, thumbnail: value }),
+  const edit = async (value?: string | null) => request(url, {
+    method: "PUT", body: JSON.stringify({ ...part, editRevision: (await request(url)).body.data.editRevision, thumbnail: value }),
   });
   const list = await request("/api/parts?q=PIC");
   expect(list.body.data).toContainEqual(expect.objectContaining({ id, thumbnailVersion: version }));
@@ -62,12 +62,13 @@ it("rolls back a creation at the cap while permitting replacements", async () =>
   expect(await db.prepare("SELECT id FROM parts WHERE model_number='PIC'").first()).toBeNull();
   const row = await db.prepare("SELECT id FROM parts WHERE name='cap' LIMIT 1").first<{id:number}>();
   const url = "/api/parts/" + row!.id;
-  const replaced = await request(url, { method: "PUT", body });
+  const replaced = await request(url, { method: "PUT", body: JSON.stringify({ ...part, thumbnail, editRevision: (await request(url)).body.data.editRevision }) });
   expect(replaced.response.status).toBe(200);
   const full = await request(url, {
-    method: "PUT", body: JSON.stringify({ ...part, photos: { 1: thumbnail, 2: thumbnail } }),
+    method: "PUT", body: JSON.stringify({ ...part, editRevision: replaced.body.data.editRevision, photos: { 1: thumbnail, 2: thumbnail } }),
   });
   expect(full.response.status).toBe(409);
+  expect(full.body.error.code).toBe("THUMBNAIL_LIMIT");
   expect(await db.prepare("SELECT used FROM thumbnail_usage").first()).toEqual({ used: 2000 });
   expect((await request(url)).body.data.photoVersions).toEqual(replaced.body.data.photoVersions);
 });
@@ -78,7 +79,8 @@ it("does not undo an imported creation after a photo is added", async () => {
     mode: "update", rows: [{ category: "受動部品", model_number: "PIC", name: "PIC", stock_quantity: 1 }],
   }) });
   const { id } = (await request("/api/parts?q=PIC")).body.data.find((p: typeof part) => p.modelNumber === "PIC");
-  const edited = await request("/api/parts/" + id, { method: "PUT", body: JSON.stringify({ ...part, thumbnail }) });
+  const url = "/api/parts/" + id;
+  const edited = await request(url, { method: "PUT", body: JSON.stringify({ ...part, thumbnail, editRevision: (await request(url)).body.data.editRevision }) });
   expect(edited.response.status).toBe(200);
   const undo = await request("/api/import/batches/" + imported.body.data.batchId + "/revert", { method: "POST", body: "{}" });
   expect(undo.response.status).toBe(409);
@@ -101,7 +103,7 @@ it("stores up to three independent photos and promotes the first remaining slot"
   expect(JSON.stringify(list)).not.toContain(keys[2]);
   const url = "/api/parts/" + id;
   const update = async (changes: Record<number, string | null>) => {
-    const result = await request(url, { method: "PUT", body: JSON.stringify({ ...part, photos: changes }) });
+    const result = await request(url, { method: "PUT", body: JSON.stringify({ ...part, editRevision: (await request(url)).body.data.editRevision, photos: changes }) });
     expect(result.response.status).toBe(200);
     return result.body.data;
   };

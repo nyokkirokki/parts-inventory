@@ -16,6 +16,7 @@ type Props = {
   layout: ColumnLayout;
   actions: PartActionsProps;
   isLoading: boolean;
+  selectionDisabled: boolean;
   selectedIds: Set<number>;
   toggleSelect: (id: number) => void;
   toggleSelectAll: () => void;
@@ -34,7 +35,7 @@ function subscribeLayout(notify: () => void) {
 const isDesktop = () => desktop?.matches;
 
 export function PartsListResults({
-  sortedParts, layout, actions, isLoading, selectedIds, toggleSelect, toggleSelectAll, sortState, sortByKey,
+  sortedParts, layout, actions, isLoading, selectionDisabled, selectedIds, toggleSelect, toggleSelectAll, sortState, sortByKey,
 }: Props) {
   const wide = useSyncExternalStore(subscribeLayout, isDesktop);
   const { isAdmin } = useAccess();
@@ -87,7 +88,7 @@ export function PartsListResults({
           <thead className="bg-white">
             <tr>
               <th className="!p-0 !text-center !align-middle">
-                {isAdmin && <input type="checkbox" checked={selectedIds.size > 0 && selectedIds.size === sortedParts.length} onChange={toggleSelectAll} />}
+                {isAdmin && <input type="checkbox" disabled={selectionDisabled} checked={selectedIds.size > 0 && selectedIds.size === sortedParts.length} onChange={toggleSelectAll} />}
               </th>
               <th></th>
               {visibleColumns.map((column) => (
@@ -121,7 +122,7 @@ export function PartsListResults({
               <Fragment key={part.id}>
                 <tr onClick={() => navigate(`/parts/${part.id}`)} className={`cursor-pointer ${selectedIds.has(part.id) ? "bg-app-soft/30" : ""}`}>
                   <td className="text-center" onClick={(event) => event.stopPropagation()}>
-                    {isAdmin && <input type="checkbox" checked={selectedIds.has(part.id)} onChange={() => toggleSelect(part.id)} />}
+                    {isAdmin && <input type="checkbox" disabled={selectionDisabled} checked={selectedIds.has(part.id)} onChange={() => toggleSelect(part.id)} />}
                   </td>
                   <td onClick={(event) => event.stopPropagation()}>
                     <button className="toolbar-icon !size-6" onClick={() => setExpandedId(expandedId === part.id ? null : part.id)}>{expandedId === part.id ? "−" : "+"}</button>
@@ -159,7 +160,7 @@ export function PartsListResults({
         {sortedParts.map((part, index) => (
           <article key={part.id} className={`relative rounded-md border border-slate-200 bg-white p-3 ${selectedIds.has(part.id) ? "border-app ring-1 ring-app" : ""}`} onClick={() => navigate(`/parts/${part.id}`)}>
             <div className="absolute left-3 top-3" onClick={(e) => e.stopPropagation()}>
-              {isAdmin && <input type="checkbox" checked={selectedIds.has(part.id)} onChange={() => toggleSelect(part.id)} />}
+              {isAdmin && <input type="checkbox" disabled={selectionDisabled} checked={selectedIds.has(part.id)} onChange={() => toggleSelect(part.id)} />}
             </div>
             <div className="flex min-w-0 items-start justify-between gap-2 pl-7">
               <PartThumbnail version={part.thumbnailVersion} size={52} group={mobilePhotos[Math.floor(index / photoGroupSize)]} />

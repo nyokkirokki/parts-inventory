@@ -80,7 +80,7 @@ export class ImportService {
           // URLs, locations, status, alternatives, tags, or attributes.
           const before = await this.partsService.getDetail(existing.id);
           const previous = toWriteInput(before);
-          await this.partsService.update(existing.id, {
+          const after = await this.partsService.update(existing.id, {
             ...previous,
             ...payload,
             editRevision: before.editRevision,
@@ -96,17 +96,16 @@ export class ImportService {
             tagIds: row.tags === undefined ? previous.tagIds : [],
             alternatives: previous.alternatives,
           });
-          const after = await this.partsService.getDetail(existing.id);
           entries.push({
             partId: existing.id, action: "update",
-            beforeJson: JSON.stringify(previous), afterJson: JSON.stringify(toWriteInput(after)),
+            beforeJson: JSON.stringify(previous), afterJson: verifiedAfterJson(after, before.editRevision + 1),
           });
           updated += 1;
         } else {
           const detail = await this.partsService.create(payload);
           entries.push({
             partId: detail.id, action: "create", beforeJson: null,
-            afterJson: JSON.stringify(toWriteInput(detail)),
+            afterJson: verifiedAfterJson(detail, 0),
           });
           created += 1;
         }
@@ -149,7 +148,7 @@ export class ImportService {
     // Revert entries in a SINGLE SQLite/D1 transaction, not one part at a time.
     // Legacy snapshots and repeated part IDs cannot safely be auto-reverted.
     if (found.entries.some((entry) => !entry.after_json)) {
-      throw new AppError("IMPORT_REVERT_UNVERIFIED", "Legacy import lacks verified snapshots.", 409);
+      throw new AppError("IMPORT_REVERT_UNVERIFIED", "取り込み直後の状態を確認できないため、取り消せません。", 409);
     }
     const ids = new Set<number>();
     for (const entry of found.entries) {
@@ -217,6 +216,11 @@ export class ImportService {
 }
 
 // 取り消し時に partsService.update へ渡せる形へ変換（更新前スナップショット）
+// Imports create at revision 0 or advance once. A later write may race the read-back.
+function verifiedAfterJson(part: PartDetail, expectedRevision: number): string | null {
+  return part.editRevision === expectedRevision ? JSON.stringify(toWriteInput(part)) : null;
+}
+
 function toWriteInput(part: PartDetail): PartWriteInput {
   return {
     categoryId: part.categoryId,
