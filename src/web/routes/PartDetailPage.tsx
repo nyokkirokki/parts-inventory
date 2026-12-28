@@ -270,18 +270,19 @@ function PartDetailSkeleton({ preview }: { preview?: PartSummary }) {
 }
 
 function MovementHistory({ part }: { part: PartDetail }) {
-  const [items, setItems] = useState(part.movements);
+  // Only the most recently fetched page can contain a lookahead row.
+  const [rows, setRows] = useState(() => part.movements.slice(0, movementPageSize));
+  const [more, setMore] = useState(part.movements.length > movementPageSize);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const more = items.length > movementPageSize;
-  const rows = more ? items.slice(0, -1) : items;
 
   async function loadOlder() {
     setLoading(true);
     setError("");
     try {
       const next = await apiClient.olderMovements(part.id, rows[rows.length - 1].id);
-      setItems([...rows, ...next]);
+      setRows([...rows, ...next.slice(0, movementPageSize)]);
+      setMore(next.length > movementPageSize);
     } catch {
       setError("履歴を取得できませんでした。もう一度お試しください。");
     } finally {

@@ -1,7 +1,7 @@
-import { lazy, Suspense } from "react";
+import { Component, lazy, Suspense, type ReactNode } from "react";
 import { Loading } from "./components/ui/Loading";
 import { SessionGate } from "./components/SessionGate";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { AppLayout } from "./components/layout/AppLayout";
 import { ScrollToTop } from "./components/ScrollToTop";
 import { PartDetailPage } from "./routes/PartDetailPage";
@@ -23,13 +23,33 @@ const CategorySettingsPage = lazy(() => import("./routes/CategorySettingsPage").
 const AnalyticsPage = lazy(() => import("./routes/AnalyticsPage").then(m => ({ default: m.AnalyticsPage })));
 const BugReportPage = lazy(() => import("./routes/BugReportPage").then(m => ({ default: m.BugReportPage })));
 
+// A tab left open through a deployment may still request a retired chunk.
+class RouteBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  render() {
+    if (!this.state.failed) return <Suspense fallback={<Loading />}>{this.props.children}</Suspense>;
+    return (
+      <section className="panel-card p-4" role="alert">
+        <p>画面を表示できませんでした。再読み込みしてお試しください。</p>
+        <button className="btn btn-primary mt-3" onClick={() => window.location.reload()}>再読み込み</button>
+      </section>
+    );
+  }
+}
+
 export default function App() {
+  const { pathname } = useLocation();
   const denied = <p className="p-4" role="alert">この画面を開く権限がありません。</p>;
   return (
     <SessionGate>{role => (
       <AppLayout>
         <ScrollToTop />
-        <Suspense fallback={<Loading />}>
+        <RouteBoundary key={pathname}>
           <Routes>
             <Route path="/" element={<Navigate to="/parts" replace />} />
             <Route path="/find" element={<FindPage />} />
@@ -51,7 +71,7 @@ export default function App() {
             <Route path="/export" element={role === "admin" ? <ExportPage /> : denied} />
             <Route path="/settings" element={role === "admin" ? <SettingsPage /> : denied} />
           </Routes>
-        </Suspense>
+        </RouteBoundary>
       </AppLayout>
     )}</SessionGate>
   );

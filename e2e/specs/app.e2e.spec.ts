@@ -462,3 +462,10 @@ test("opens a read-only preview while loading and returns to the same search", a
   await page.getByRole("link", { name: "一覧へ戻る" }).click();
   await expect(page.getByRole("textbox", { name: "部品を検索" })).toHaveValue(model);
 });
+
+test("can recover when a lazy route bundle is unavailable", async ({ page }) => {
+  await page.route("**/assets/PartCreatePage-*.js", route => route.abort(), { times: 1 });
+  await page.goto("/parts/new");
+  await page.getByRole("alert").getByRole("button", { name: "再読み込み" }).click();
+  await expect(page.getByRole("heading", { name: "部品登録" })).toBeVisible();
+});

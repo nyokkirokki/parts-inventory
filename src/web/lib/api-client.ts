@@ -253,7 +253,9 @@ export const apiClient = {
     items: PartSummary[]; total: number; page: number; pageSize: number; overview?: PartsOverview;
   }> {
     const url = listPath(search);
-    return toPage(await requestBody<PageBody>(url));
+    // A background refresh alone cannot update the already mounted table.
+    const expired = search.get("overview") === "1" && !fresh(url);
+    return toPage(await requestBody<PageBody>(url, expired ? { cache: "no-store" } : {}));
   },
   listAttributeValues(key: string) {
     return request<{ value: string; unit: string | null; count: number }[]>(`/api/parts/attribute-values?key=${encodeURIComponent(key)}`);

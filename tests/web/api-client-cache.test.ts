@@ -223,3 +223,13 @@ it("does not show expired previews or use stale detail as a fresh stock check", 
   expect(apiClient.peekList(query)).toBeUndefined();
   expect((await apiClient.getPart(1)).stockQuantity).toBe(6);
 });
+
+it("returns refreshed quantities on the first list visit after expiry", async () => {
+  vi.useFakeTimers();
+  fetchMock.mockResolvedValueOnce(jsonResponse([{ id: 1, stockQuantity: 5 }]))
+    .mockResolvedValueOnce(jsonResponse([{ id: 1, stockQuantity: 9 }]));
+  const query = new URLSearchParams("overview=1&pageSize=50");
+  await apiClient.listParts(query);
+  vi.advanceTimersByTime(31_000);
+  expect((await apiClient.listParts(query)).items[0].stockQuantity).toBe(9);
+});

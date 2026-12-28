@@ -7,7 +7,7 @@ import type { PartDetail } from "../../src/shared/types";
 import { PartDetailPage } from "../../src/web/routes/PartDetailPage";
 import { apiClient } from "../../src/web/lib/api-client";
 
-vi.mock("../../src/web/lib/api-client", () => ({ movementPageSize: 30, apiClient: { peekList: vi.fn(), getPart: vi.fn(), deletePart: vi.fn() } }));
+vi.mock("../../src/web/lib/api-client", () => ({ movementPageSize: 30, apiClient: { peekList: vi.fn(), olderMovements: vi.fn(), getPart: vi.fn(), deletePart: vi.fn() } }));
 vi.mock("../../src/web/components/parts/StockAdjuster", () => ({ StockAdjuster: () => null }));
 vi.mock("../../src/web/components/parts/PartProjectsPanel", () => ({ PartProjectsPanel: () => null }));
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
@@ -63,4 +63,24 @@ it("previews a matching model instantly, waits for detail before enabling action
   await screen.findByRole("heading", { name: "Updated" });
   expect(screen.getByRole("link", { name: "一覧へ戻る" }).getAttribute("href")).toBe("/parts?q=Part&page=2");
   expect(screen.getByRole("button", { name: "削除" })).toBeTruthy();
+});
+
+it.each([31, 45, 60, 61])("shows all %i movements and stops at the last page", async total => {
+  const history = Array.from({ length: total }, (_, i) => ({
+    id: total - i, partId: 1, movementType: "in" as const, quantityBefore: 0,
+    quantityAfter: 1, quantityDelta: 1, createdAt: "2026-01-01", memo: "row-" + (total - i),
+  }));
+  vi.mocked(apiClient.getPart).mockResolvedValue({ ...part(1), movements: history.slice(0, 31) });
+  vi.mocked(apiClient.olderMovements).mockImplementation(async (_, before) =>
+    history.filter(row => row.id < before).slice(0, 31));
+  render(<MemoryRouter initialEntries={["/parts/1"]}><Routes>
+    <Route path="/parts/:id" element={<PartDetailPage />} />
+  </Routes></MemoryRouter>);
+  await screen.findByText("row-" + total);
+  for (let loaded = 30; loaded < total; loaded += 30) {
+    fireEvent.click(screen.getByRole("button", { name: "さらに表示" }));
+    await waitFor(() => expect(screen.getAllByText(/^row-/)).toHaveLength(Math.min(total, loaded + 30)));
+  }
+  expect(screen.queryByRole("button", { name: "さらに表示" })).toBeNull();
+  expect(screen.getAllByText(/^row-/).map(cell => cell.textContent)).toEqual(history.map(row => row.memo));
 });
